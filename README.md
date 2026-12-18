@@ -1,4 +1,7 @@
-# LibreTV iOS
+# LibreTV iOS · 原生 iPhone / iPad 视频播放器
+
+Native SwiftUI and AVPlayer client for self-hosted LibreTV, with media browsing, VOD source management, search, favorites and playback history. Requires your own authorized media sources and server.
+
 
 [下载最新未签名 IPA](https://github.com/qjw951215-collab/LibreTV-iOS/releases/latest/download/LibreTV.ipa) · [查看发行说明及校验文件](https://github.com/qjw951215-collab/LibreTV-iOS/releases/latest)
 
@@ -132,3 +135,8 @@ GitHub Actions 执行模型与 URL 测试、arm64 IPA 打包、独立 iPhone 模
 ## 隐私及授权
 
 不内置影片、账号、密码或第三方影视订阅；没有遥测，不绕过 TLS。应用的独立设计参考公开的原生播放器体验，未复制第三方专有代码或品牌素材。仅连接你有权访问的媒体。上游 [LibreTV](https://github.com/LibreSpark/LibreTV) 服务端以 AGPL-3.0 许可发布。
+
+
+## 支持与反馈 / Support
+
+如果项目对你有帮助，欢迎在仓库右上角点击 ⭐ Star，方便之后找到更新。If this project helps, consider starring it. [反馈问题 / Issues](https://github.com/qjw951215-collab/LibreTV-iOS/issues) 时请不要附上账号、密码或私有订阅地址。
