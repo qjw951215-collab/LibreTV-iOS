@@ -20,6 +20,7 @@ enum AppTab: Hashable { case home, search, library, settings }
 struct RootScreen: View {
     @EnvironmentObject var model: AppModel
     @State private var tab: AppTab = .home
+    @State private var noticeTask: Task<Void,Never>?
     var body: some View {
         Group {
             if model.verified {
@@ -38,9 +39,33 @@ struct RootScreen: View {
             }
         }
         .task { await model.startup() }
-        .alert("LibreTV",isPresented:Binding(get:{model.message != nil},set:{if !$0 {model.message=nil}})) {
-            Button("好",role:.cancel) { model.message = nil }
-        } message: { Text(model.message ?? "") }
+
+        .overlay(alignment:.top) {
+            if let message = model.message {
+                HStack(alignment:.center,spacing:12) {
+                    Image(systemName:"info.circle.fill").foregroundStyle(.cyan)
+                    Text(message).font(.subheadline).foregroundStyle(.primary).lineLimit(3)
+                    Spacer(minLength:0)
+                    Button { model.message=nil } label: { Image(systemName:"xmark.circle.fill").foregroundStyle(.secondary) }
+                        .accessibilityLabel("关闭通知")
+                }
+                .padding(13).background(.regularMaterial,in:RoundedRectangle(cornerRadius:16))
+                .overlay { RoundedRectangle(cornerRadius:16).strokeBorder(.white.opacity(0.10)) }
+                .shadow(color:.black.opacity(0.45),radius:12,y:6)
+                .padding(.horizontal,16).padding(.top,8)
+                .transition(.move(edge:.top).combined(with:.opacity))
+            }
+        }
+        .animation(.easeInOut(duration:0.2),value:model.message)
+        .onChange(of:model.message) { value in
+            noticeTask?.cancel()
+            guard let value=value else { return }
+            noticeTask=Task {
+                try? await Task.sleep(nanoseconds:6_000_000_000)
+                guard !Task.isCancelled,model.message==value else { return }
+                model.message=nil
+            }
+        }
     }
 }
 
@@ -85,94 +110,173 @@ struct ConnectionScreen: View {
     }
 }
 
+private let screenBackground = Color(red:0.035,green:0.049,blue:0.078)
+private let cardBackground = Color(red:0.082,green:0.109,blue:0.156)
+
 struct Poster: View {
     let url: URL?
     let title: String
     var rating: String? = nil
+    var showsTitle = true
     var body: some View {
-        ZStack(alignment:.bottomLeading) {
-            RoundedRectangle(cornerRadius:15).fill(Color(white:0.14))
-            AsyncImage(url:url) { phase in
-                switch phase {
-                case .success(let image): image.resizable().scaledToFill().frame(maxWidth:.infinity,maxHeight:.infinity).clipped()
-                case .empty: ProgressView().tint(.secondary).frame(maxWidth:.infinity,maxHeight:.infinity)
-                default: VStack(spacing:10) { Image(systemName:"film").font(.largeTitle); Text(title).font(.caption).lineLimit(3) }.foregroundStyle(.secondary).padding(12).frame(maxWidth:.infinity,maxHeight:.infinity)
+        VStack(alignment:.leading,spacing:7) {
+            GeometryReader { geo in
+                ZStack(alignment:.topTrailing) {
+                    RoundedRectangle(cornerRadius:12).fill(cardBackground)
+                    AsyncImage(url:url) { phase in
+                        switch phase {
+                        case .success(let image):
+                            image.resizable().scaledToFill().frame(width:geo.size.width,height:geo.size.height).clipped()
+                        case .empty:
+                            ZStack { cardBackground; ProgressView().tint(.cyan) }
+                        default:
+                            ZStack {
+                                LinearGradient(colors:[cardBackground,Color(red:0.05,green:0.20,blue:0.24)],startPoint:.topLeading,endPoint:.bottomTrailing)
+                                Image(systemName:"film").font(.system(size:29,weight:.light)).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    if let rating=rating,!rating.isEmpty {
+                        Label(rating,systemImage:"star.fill").font(.caption2.bold()).padding(.horizontal,7).padding(.vertical,5)
+                            .foregroundStyle(.yellow).background(.black.opacity(0.76),in:Capsule()).padding(7)
+                    }
                 }
+                .clipShape(RoundedRectangle(cornerRadius:12))
+                .overlay { RoundedRectangle(cornerRadius:12).strokeBorder(.white.opacity(0.08)) }
             }
-            LinearGradient(colors:[.clear,.black.opacity(0.85)],startPoint:.center,endPoint:.bottom)
-            VStack(alignment:.leading,spacing:3) {
-                if let rating = rating, !rating.isEmpty { Label(rating,systemImage:"star.fill").font(.caption.bold()).foregroundStyle(.yellow) }
-                Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.white).lineLimit(2)
-            }.padding(9)
-        }
-        .aspectRatio(2/3,contentMode:.fit)
-        .clipShape(RoundedRectangle(cornerRadius:15))
-        .overlay { RoundedRectangle(cornerRadius:15).strokeBorder(.white.opacity(0.09)) }
-        .accessibilityLabel(title)
+            .aspectRatio(2.0/3.0,contentMode:.fit)
+            if showsTitle {
+                Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                    .lineLimit(2,reservesSpace:true).frame(maxWidth:.infinity,alignment:.leading)
+            }
+        }.accessibilityLabel(title)
     }
 }
+
 struct HomeScreen: View {
     @EnvironmentObject var model: AppModel
     let onSearch: (String)->Void
-    private let cols=[GridItem(.adaptive(minimum:110,maximum:180),spacing:12)]
+    @State private var heroIndex = 0
+    private let cols=[GridItem(.adaptive(minimum:104,maximum:180),spacing:12)]
     var body: some View {
-        ScrollView {
-            VStack(alignment:.leading,spacing:20) {
+        ScrollView(showsIndicators:false) {
+            VStack(alignment:.leading,spacing:22) {
                 HStack(alignment:.center) {
-                    VStack(alignment:.leading,spacing:4) {
-                        Text("为你推荐").font(.largeTitle.bold())
-                        Label("LibreTV 在线",systemImage:"checkmark.circle.fill").font(.subheadline).foregroundStyle(.mint)
+                    HStack(spacing:9) {
+                        Image(systemName:"play.rectangle.fill").font(.title2).foregroundStyle(.cyan)
+                        Text("LibreTV").font(.system(size:26,weight:.heavy,design:.rounded))
                     }
                     Spacer()
-                    Image(systemName:"play.square.stack.fill").font(.largeTitle).foregroundStyle(.cyan)
+                    HStack(spacing:5) {
+                        Circle().fill(Color.mint).frame(width:7,height:7)
+                        Text("在线").font(.caption.weight(.medium))
+                    }.foregroundStyle(.mint).padding(.horizontal,9).padding(.vertical,6).background(Color.mint.opacity(0.10),in:Capsule())
+                    Text("V5").font(.caption.bold()).foregroundStyle(.secondary).padding(.horizontal,8).padding(.vertical,6).background(cardBackground,in:Capsule())
                 }
-                if let hero = model.recommendations.first {
-                    Button { onSearch(hero.title) } label: {
-                        ZStack(alignment:.bottomLeading) {
-                            AsyncImage(url:model.client?.imageURL(hero.cover)) { image in
-                                image.resizable().scaledToFill()
-                            } placeholder: { Color(white:0.18) }
-                            .frame(height:240).clipped()
-                            LinearGradient(colors:[.clear,.black.opacity(0.9)],startPoint:.top,endPoint:.bottom)
-                            VStack(alignment:.leading,spacing:7) {
-                                Text("本周推荐").font(.caption.bold()).foregroundStyle(.cyan)
-                                Text(hero.title).font(.title.bold()).lineLimit(2)
-                                Label("查找片源",systemImage:"play.fill").font(.subheadline.bold()).padding(.horizontal,12).padding(.vertical,8).background(.cyan,in:Capsule()).foregroundStyle(.black)
-                            }.foregroundStyle(.white).padding(16)
-                        }.frame(height:240).clipShape(RoundedRectangle(cornerRadius:20))
-                    }.buttonStyle(.plain)
+                Button { onSearch("") } label: {
+                    HStack(spacing:10) {
+                        Image(systemName:"magnifyingglass").foregroundStyle(.cyan)
+                        Text("搜索电影、剧集…").foregroundStyle(.secondary)
+                        Spacer()
+                        Image(systemName:"arrow.right").foregroundStyle(.secondary)
+                    }.padding(13).background(cardBackground,in:RoundedRectangle(cornerRadius:14))
+                }.buttonStyle(.plain).accessibilityLabel("打开搜索")
+                if !model.recommendations.isEmpty {
+                    TabView(selection:$heroIndex) {
+                        ForEach(Array(model.recommendations.prefix(5).enumerated()),id:\.offset) { index, hero in
+                            Button { onSearch(hero.title) } label: { HeroCard(item:hero,url:model.client?.imageURL(hero.cover)) }
+                                .buttonStyle(.plain).tag(index)
+                        }
+                    }.tabViewStyle(.page(indexDisplayMode:.always)).frame(height:310)
+                    .clipShape(RoundedRectangle(cornerRadius:20))
                 }
                 ScrollView(.horizontal,showsIndicators:false) {
                     HStack(spacing:8) {
                         ForEach(HotCategory.allCases) { category in
-                            Button { model.loadTrending(category) } label: {
-                                Text(category.title).font(.subheadline.weight(.medium)).padding(.horizontal,16).padding(.vertical,10)
-                                    .background(model.category == category ? Color.cyan : Color(white:0.14),in:Capsule())
-                                    .foregroundStyle(model.category == category ? Color.black : Color.white)
+                            Button { heroIndex=0;model.loadTrending(category) } label: {
+                                Text(category.title).font(.subheadline.weight(.semibold)).padding(.horizontal,15).padding(.vertical,9)
+                                    .background(model.category == category ? Color.cyan : cardBackground,in:Capsule())
+                                    .foregroundStyle(model.category == category ? Color.black : Color.white.opacity(0.85))
                             }.buttonStyle(.plain)
                         }
                     }
                 }
-                HStack { Text(model.category.title+"热榜").font(.title2.bold()); Spacer(); if model.trendingBusy { ProgressView() } }
-                if let error=model.trendingError {
-                    Text(error).foregroundStyle(.secondary).font(.footnote)
-                    Button("重新加载") { model.loadTrending(model.category) }
+                if !model.history.isEmpty {
+                    HStack {
+                        Text("继续观看").font(.title3.bold()); Spacer()
+                        Text("最近播放").font(.caption).foregroundStyle(.secondary)
+                    }
+                    ScrollView(.horizontal,showsIndicators:false) {
+                        HStack(spacing:10) {
+                            ForEach(Array(model.history.prefix(5))) { entry in
+                                NavigationLink { DetailScreen(movie:entry.movie,initialEpisode:entry.episode) } label: {
+                                    HStack(spacing:9) {
+                                        Poster(url:model.client?.imageURL(entry.movie.pic),title:entry.movie.name,showsTitle:false).frame(width:55,height:82)
+                                        VStack(alignment:.leading,spacing:6) {
+                                            Text(entry.movie.name).font(.subheadline.bold()).lineLimit(2)
+                                            Label("第\(entry.episode+1)集",systemImage:"play.circle.fill").font(.caption).foregroundStyle(.cyan)
+                                        }
+                                        Spacer(minLength:3)
+                                    }.padding(9).frame(width:210).background(cardBackground,in:RoundedRectangle(cornerRadius:14))
+                                }.buttonStyle(.plain)
+                            }
+                        }
+                    }
                 }
-                LazyVGrid(columns:cols,spacing:14) {
+                HStack {
+                    Text(model.category.title+"热榜").font(.title2.bold()); Spacer()
+                    if model.trendingBusy { ProgressView() } else { Text("热门推荐").font(.caption).foregroundStyle(.secondary) }
+                }
+                if let _=model.trendingError {
+                    VStack(alignment:.leading,spacing:8) {
+                        Text("推荐暂时不可用").font(.subheadline.weight(.medium))
+                        Text("不影响点播搜索。").font(.footnote).foregroundStyle(.secondary)
+                        Button("刷新推荐") { model.loadTrending(model.category) }.font(.subheadline)
+                    }.padding(14).frame(maxWidth:.infinity,alignment:.leading).background(cardBackground,in:RoundedRectangle(cornerRadius:12))
+                }
+                LazyVGrid(columns:cols,spacing:16) {
                     ForEach(model.recommendations) { item in
-                        Button { onSearch(item.title) } label: {
-                            Poster(url:model.client?.imageURL(item.cover),title:item.title,rating:item.rating)
-                        }.buttonStyle(.plain)
+                        Button { onSearch(item.title) } label: { Poster(url:model.client?.imageURL(item.cover),title:item.title,rating:item.rating) }.buttonStyle(.plain)
                     }
                 }
                 if model.recommendations.isEmpty && !model.trendingBusy && model.trendingError == nil {
-                    Text("暂无榜单，仍可在搜索中查找影片").foregroundStyle(.secondary)
+                    Text("暂无榜单，仍可搜索影片").foregroundStyle(.secondary)
                 }
-            }.padding(18)
+            }.padding(17)
         }.refreshable { model.loadTrending(model.category) }
-            .navigationTitle("LibreTV").navigationBarTitleDisplayMode(.inline)
-            .background(Color(white:0.045))
+            .toolbar(.hidden,for:.navigationBar)
+            .background(screenBackground)
             .onAppear { if model.recommendations.isEmpty && !model.trendingBusy { model.loadTrending(model.category) } }
+    }
+}
+private struct HeroCard: View {
+    let item: Trending
+    let url: URL?
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment:.bottomLeading) {
+                cardBackground
+                AsyncImage(url:url) { phase in
+                    if let image=phase.image {
+                        image.resizable().scaledToFill().frame(width:geo.size.width,height:geo.size.height).clipped()
+                    } else {
+                        LinearGradient(colors:[cardBackground,.black],startPoint:.topLeading,endPoint:.bottomTrailing)
+                    }
+                }
+                LinearGradient(stops:[.init(color:.black.opacity(0.02),location:0.08),.init(color:.black.opacity(0.20),location:0.36),.init(color:.black.opacity(0.96),location:1)],startPoint:.top,endPoint:.bottom)
+                VStack(alignment:.leading,spacing:8) {
+                    HStack(spacing:7) {
+                        Text("精选推荐").font(.caption.bold()).tracking(1).foregroundStyle(.cyan)
+                        if let rating=item.rating { Label(rating,systemImage:"star.fill").font(.caption.bold()).foregroundStyle(.yellow) }
+                    }
+                    Text(item.title).font(.system(size:26,weight:.heavy,design:.rounded)).foregroundStyle(.white).lineLimit(2)
+                    HStack(spacing:7) {
+                        Image(systemName:"play.fill")
+                        Text("查找片源").fontWeight(.semibold)
+                    }.font(.subheadline).foregroundStyle(.black).padding(.horizontal,15).padding(.vertical,10).background(.cyan,in:Capsule())
+                }.padding(18).padding(.bottom,18)
+            }.clipShape(RoundedRectangle(cornerRadius:20))
+        }.accessibilityLabel(item.title+"，查找片源")
     }
 }
 struct SearchScreen: View {
@@ -192,7 +296,7 @@ struct SearchScreen: View {
                 if model.searchBusy { HStack { ProgressView(); Text("正在搜索已启用的片源…").foregroundStyle(.secondary) }.padding(.vertical,12) }
                 if let error=model.searchError { Text(error).foregroundStyle(.orange).padding(.vertical,10) }
                 if model.searched && !model.searchBusy {
-                    Text("找到 \(model.results.count) 个结果"+(model.failures>0 ? " · \(model.failures) 个源失败":"")).font(.subheadline).foregroundStyle(.secondary)
+                    HStack { Text("共 \(model.results.count) 个匹配").font(.headline); Spacer(); if model.failures>0 { Text("部分来源暂不可用").font(.caption).foregroundStyle(.secondary) } }
                     if model.results.isEmpty && model.searchError == nil { Text("没有匹配结果。请检查片名或点播源。").foregroundStyle(.secondary).padding(.vertical,30) }
                 }
                 LazyVGrid(columns:cols,spacing:14) {
@@ -207,7 +311,7 @@ struct SearchScreen: View {
                     }
                 }
             }.padding(18)
-        }.scrollDismissesKeyboard(.interactively).navigationTitle("搜索").background(Color(white:0.045))
+        }.scrollDismissesKeyboard(.interactively).navigationTitle("搜索").background(screenBackground)
     }
     func execute() { focused=false; model.search(model.keyword) }
 }
@@ -229,7 +333,7 @@ struct LibraryScreen: View {
                     }
                 }.onDelete { model.history.remove(atOffsets:$0) }
             }
-        }.navigationTitle("我的")
+        }.scrollContentBackground(.hidden).background(screenBackground).navigationTitle("我的")
     }
 }
 struct MovieRow: View {
@@ -237,7 +341,7 @@ struct MovieRow: View {
     let movie: Movie
     var body: some View {
         HStack(spacing:12) {
-            Poster(url:model.client?.imageURL(movie.pic),title:movie.name).frame(width:60,height:90)
+            Poster(url:model.client?.imageURL(movie.pic),title:movie.name,showsTitle:false).frame(width:60,height:90)
             VStack(alignment:.leading,spacing:4) {
                 Text(movie.name).font(.headline).lineLimit(2)
                 Text(movie.sourceName).font(.caption).foregroundStyle(.secondary)
@@ -265,7 +369,7 @@ struct DetailScreen: View {
         ScrollView {
             VStack(alignment:.leading,spacing:18) {
                 HStack(alignment:.top,spacing:16) {
-                    Poster(url:model.client?.imageURL(detail?.videoInfo.cover ?? movie.pic),title:movie.name).frame(width:125,height:188)
+                    Poster(url:model.client?.imageURL(detail?.videoInfo.cover ?? movie.pic),title:movie.name,showsTitle:false).frame(width:125,height:188)
                     VStack(alignment:.leading,spacing:9) {
                         Text(detail?.videoInfo.title ?? movie.name).font(.title2.bold())
                         Text([detail?.videoInfo.year ?? movie.year,detail?.videoInfo.area ?? movie.area,detail?.videoInfo.typeName ?? movie.typeName].compactMap{$0}.filter{ !$0.isEmpty }.joined(separator:" · ")).foregroundStyle(.secondary).font(.subheadline)
@@ -366,6 +470,7 @@ struct PlayerScreen: View {
 struct SettingsScreen: View {
     @EnvironmentObject var model: AppModel
     @State private var showSource=false
+    @State private var sourcesExpanded=false
     @State private var subscription=""
     @State private var showServer=false
     @State private var inputServer=""
@@ -380,12 +485,14 @@ struct SettingsScreen: View {
             Section("点播源") {
                 Text("已启用 \(model.activeSources.count) / \(model.sources.count) · 成人分类过滤已开启").font(.footnote).foregroundStyle(.secondary)
                 Button("手动添加 API") { showSource=true }
+                DisclosureGroup("管理全部点播源（\(model.sources.count)）",isExpanded:$sourcesExpanded) {
                 ForEach(model.sources) { source in
                     HStack {
                         VStack(alignment:.leading,spacing:3) { Text(source.name).lineLimit(1); Text(source.url).font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
                         Spacer()
                         Toggle("",isOn:Binding(get:{ source.active },set:{_ in model.toggle(source)})).labelsHidden().disabled(source.isAdult == true)
                     }.swipeActions { Button("删除",role:.destructive){model.remove(source)} }
+                }
                 }
             }
             Section("数据源订阅") {
@@ -401,8 +508,8 @@ struct SettingsScreen: View {
                 Button("导入公开授权测试片源") { Task { await model.importSubscription("https://raw.githubusercontent.com/qjw951215-collab/LibreTV-iOS/main/sources/open-sources.json") } }
                 Button("迁移旧版点播源") { if let server=model.server { Task { await model.migrate(server:server) } } }
             }
-            Section("关于") { LabeledContent("版本",value:"2.0 原生版"); Text("SwiftUI + AVKit 原生客户端 · LibreTV 独立非官方客户端").foregroundStyle(.secondary).font(.footnote) }
-        }.navigationTitle("设置")
+            Section("关于") { LabeledContent("版本",value:"5.0 原生版"); Text("SwiftUI + AVKit 原生客户端 · LibreTV 独立非官方客户端").foregroundStyle(.secondary).font(.footnote) }
+        }.scrollContentBackground(.hidden).background(screenBackground).navigationTitle("设置")
             .sheet(isPresented:$showSource) { AddSourceScreen() }
             .alert("更换服务器",isPresented:$showServer) {
                 TextField("HTTPS 地址",text:$inputServer).textInputAutocapitalization(.never)

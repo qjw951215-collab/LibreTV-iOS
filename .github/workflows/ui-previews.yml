@@ -1,10 +1,7 @@
 name: Capture native iPhone UI
 on:
+  workflow_call:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - ".github/workflows/ui-previews.yml"
 permissions:
   contents: write
 jobs:
@@ -13,6 +10,8 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
       - name: Prepare preview fixtures (simulator only)
         shell: bash
         run: |
@@ -126,7 +125,7 @@ jobs:
           start="<!-- native-ui-gallery:start -->"
           end="<!-- native-ui-gallery:end -->"
           gallery="""<!-- native-ui-gallery:start -->
-          ## 原生界面预览（2.0）
+          ## 原生界面预览（5.0）
 
           以下由 iPhone 模拟器运行 SwiftUI 客户端获取，使用独立示例数据；不是网页截图，也不包含任何账号、密码或私人服务器记录。海报为 Blender Foundation 开放电影素材。
 
@@ -138,7 +137,7 @@ jobs:
           | :---: | :---: |
           | <img src="docs/screenshots/library.png" width="230" alt="收藏与历史"> | <img src="docs/screenshots/settings.png" width="230" alt="设置与片源"> |
 
-          示例海报：© Blender Foundation / [Big Buck Bunny](https://commons.wikimedia.org/wiki/File:Big_buck_bunny_poster_big.jpg)、[Sintel](https://commons.wikimedia.org/wiki/File:Sintel_poster.jpg)、[Tears of Steel](https://commons.wikimedia.org/wiki/File:Tos-poster.png)，[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)。截图仅展示客户端布局，不表示所有影片均有授权播放源。
+          示例海报：© Blender Foundation / [Big Buck Bunny](https://commons.wikimedia.org/wiki/File:Big_buck_bunny_poster_big.jpg)、[Sintel](https://commons.wikimedia.org/wiki/File:Sintel_poster.jpg)、[Tears of Steel](https://commons.wikimedia.org/wiki/File:Tos-poster.png)，[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)。截图仅展示客户端布局，不表示所有影片均有授权播放源。[当前模拟器截图记录](https://github.com/qjw951215-collab/LibreTV-iOS/actions/runs/${{ github.run_id }})。
           <!-- native-ui-gallery:end -->
           """
           gallery="\n".join(line[10:] if line.startswith("          ") else line for line in gallery.splitlines())+"\n"
@@ -156,4 +155,5 @@ jobs:
           git add docs/screenshots README.md
           git diff --cached --quiet && exit 0
           git commit -m "Document native iPhone UI with simulator screenshots"
+          git pull --rebase origin main
           git push origin HEAD:main
