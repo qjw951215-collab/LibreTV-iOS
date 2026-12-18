@@ -34,13 +34,9 @@ jobs:
           echo "Keeping release $KEEP"
           for tag in $(gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq '.[] | select(.tag_name | test("^build-[0-9]+$")) | .tag_name'); do
             if [[ "$tag" == "$KEEP" ]]; then continue; fi
-            for asset in LibreTV.ipa SHA256SUMS.txt; do
-              if gh release view "$tag" --json assets --jq '.assets[].name' | grep -Fxq "$asset"; then
-                gh release delete-asset "$tag" "$asset" --yes
-              fi
-            done
+            gh release delete "$tag" --yes
           done
-          # Old Release metadata and git tags remain. Only IPA-related downloads are removed.
+          # Remove superseded build release entries; retain git tags and source history.
           # Preserve all non-IPA workflow artifacts (including UI screenshots).
           KEEP_SHA=$(gh api "repos/$GH_REPO/git/ref/tags/$KEEP" --jq '.object.sha')
           for id in $(gh api --paginate "repos/$GH_REPO/actions/artifacts?name=LibreTV-IPA&per_page=100" --jq ".artifacts[] | select(.name == \"LibreTV-IPA\" and .workflow_run.head_sha != \"$KEEP_SHA\") | .id"); do
