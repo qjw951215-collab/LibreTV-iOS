@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: libretv-ios-server
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./server/Dockerfile
+    dockerContext: ./server
+    autoDeployTrigger: "off"
+    envVars:
+      - key: PORT
+        value: "8080"
+      - key: HOSTNAME
+        value: "0.0.0.0"
+      - key: PASSWORD
+        sync: false
+      - key: PROXY_SECRET
+        generateValue: true

@@ -1,9 +1,15 @@
 # LibreTV iOS
 
-独立 iPhone 客户端（非官方）。基于 SwiftUI 与 WKWebView，连接你自己的 LibreTV HTTPS 服务；不内置影视源、账号、密码，也不提供服务器托管。
+独立 iPhone 客户端（非官方）。基于 SwiftUI 与 WKWebView，连接你自己的 LibreTV HTTPS 服务；不内置影视源、账号、密码，服务端可以通过本仓库的部署配置单独托管。
 
 ## 下载
 在 [Releases](https://github.com/qjw951215-collab/LibreTV-iOS/releases) 下载 `LibreTV.ipa`，或在 [Actions](https://github.com/qjw951215-collab/LibreTV-iOS/actions) 的成功构建中下载 LibreTV-IPA。IPA 为**未签名**设备构建，需要自行签名后侧载（iOS 16 或以上）。未经真机测试，签名工具的兼容性、实际播放和全屏体验需要在自己的 iPhone 上验证。
+
+## 部署服务端
+
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https%3A%2F%2Fgithub.com%2Fqjw951215-collab%2FLibreTV-iOS)
+
+本仓库包含上游 LibreTV 2.24.3 镜像的启动配置。GitHub 仅存储代码，不能运行持续在线的 Next.js 服务。Render 免费实例适合测试，闲置后会休眠、有流量限制。部署时请在 Render 安全配置访问密码，部署完成后将它提供的 HTTPS 网址填入 App。也支持自有主机 Docker Compose 部署：[服务端指南](server/README.md)。
 
 ## 使用
 1. 准备可访问的 HTTPS LibreTV 实例。上游项目：[LibreSpark/LibreTV](https://github.com/LibreSpark/LibreTV)；[部署文档](https://github.com/LibreSpark/LibreTV/wiki/Deployment)。
