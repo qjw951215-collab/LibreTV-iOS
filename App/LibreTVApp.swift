@@ -159,6 +159,7 @@ struct HomeScreen: View {
     @EnvironmentObject var model: AppModel
     let onCatalog: () -> Void
     let onSearch: (String)->Void
+    @State private var revision = 0
     @State private var heroIndex = 0
     private let cols=[GridItem(.adaptive(minimum:104,maximum:180),spacing:12)]
     var body: some View {
@@ -176,21 +177,10 @@ struct HomeScreen: View {
                     }.foregroundStyle(.mint).padding(.horizontal,9).padding(.vertical,6).background(Color.mint.opacity(0.10),in:Capsule())
                     Text("v"+(Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "1.0")).font(.caption.bold()).foregroundStyle(.secondary).padding(.horizontal,8).padding(.vertical,6).background(cardBackground,in:Capsule())
                 }
+                MediaHome(refresh:revision,openCatalog:onCatalog)
                 Button { onSearch("") } label: {
-                    HStack(spacing:10) {
-                        Image(systemName:"magnifyingglass").foregroundStyle(.cyan)
-                        Text("搜索电影、剧集…").foregroundStyle(.secondary)
-                        Spacer()
-                        Image(systemName:"arrow.right").foregroundStyle(.secondary)
-                    }.padding(13).background(cardBackground,in:RoundedRectangle(cornerRadius:14))
-                }.buttonStyle(.plain).accessibilityLabel("打开搜索")
-                Button(action:onCatalog) {
-                    HStack {
-                        Label("浏览全部片源",systemImage:"film.stack").font(.headline)
-                        Spacer()
-                        Text("\(model.activeSources.count) 个已启用").font(.caption)
-                        Image(systemName:"chevron.right").font(.caption.bold())
-                    }.padding(14).background(Color.cyan.opacity(0.12),in:RoundedRectangle(cornerRadius:14))
+                    Label("搜索电影、剧集…",systemImage:"magnifyingglass").frame(maxWidth:.infinity,alignment:.leading)
+                        .padding(13).background(cardBackground,in:RoundedRectangle(cornerRadius:14))
                 }
                 if !model.recommendations.isEmpty {
                     TabView(selection:$heroIndex) {
@@ -209,29 +199,6 @@ struct HomeScreen: View {
                                     .background(model.category == category ? Color.cyan : cardBackground,in:Capsule())
                                     .foregroundStyle(model.category == category ? Color.black : Color.white.opacity(0.85))
                             }.buttonStyle(.plain)
-                        }
-                    }
-                }
-                if !model.history.isEmpty {
-                    HStack {
-                        Text("继续观看").font(.title3.bold()); Spacer()
-                        Text("最近播放").font(.caption).foregroundStyle(.secondary)
-                    }
-                    ScrollView(.horizontal,showsIndicators:false) {
-                        HStack(spacing:10) {
-                            ForEach(Array(model.history.prefix(5))) { entry in
-                                NavigationLink { DetailScreen(movie:entry.movie,initialEpisode:entry.episode) } label: {
-                                    HStack(spacing:9) {
-                                        Poster(url:model.client?.imageURL(entry.movie.pic),title:entry.movie.name,showsTitle:false).frame(width:55,height:82)
-                                        VStack(alignment:.leading,spacing:6) {
-                                            Text(entry.movie.name).font(.subheadline.bold()).lineLimit(2)
-                                            Label("第\(entry.episode+1)集",systemImage:"play.circle.fill").font(.caption).foregroundStyle(.cyan)
-                                        if entry.progress>0 { ProgressView(value:entry.progress).tint(.cyan) }
-                                        }
-                                        Spacer(minLength:3)
-                                    }.padding(9).frame(width:210).background(cardBackground,in:RoundedRectangle(cornerRadius:14))
-                                }.buttonStyle(.plain)
-                            }
                         }
                     }
                 }
@@ -255,9 +222,20 @@ struct HomeScreen: View {
                     Text("暂无榜单，仍可搜索影片").foregroundStyle(.secondary)
                 }
             }.padding(17)
-        }.refreshable { model.loadTrending(model.category,force:true) }
+        }.refreshable {
+            revision += 1
+            model.loadTrending(model.category,force:true)
+        }
             .toolbar(.hidden,for:.navigationBar)
-            .background(screenBackground)
+            .background {
+                ZStack {
+                    screenBackground
+                    CachedRemoteImage(url:model.client?.imageURL(model.history.first?.movie.pic ?? model.recommendations.first?.cover)) { phase in
+                        if let image = phase.image { image.resizable().scaledToFill().blur(radius:55).opacity(0.32) }
+                    }
+                    LinearGradient(colors:[.clear,screenBackground],startPoint:.top,endPoint:.bottom)
+                }.ignoresSafeArea().allowsHitTesting(false)
+            }
             .onAppear { if model.recommendations.isEmpty && !model.trendingBusy { model.loadTrending(model.category) } }
     }
 }
@@ -492,8 +470,6 @@ struct DetailScreen: View {
 struct SettingsScreen: View {
     @EnvironmentObject var model: AppModel
     @State private var showSource=false
-    @State private var sourcesExpanded=false
-    @State private var subscription=""
     @State private var showServer=false
     @State private var inputServer=""
     var body: some View {
@@ -504,29 +480,17 @@ struct SettingsScreen: View {
                 Button("更换服务器") { inputServer=model.address; showServer=true }
                 Button("退出登录",role:.destructive) { Task { await model.logout() } }
             }
-            Section("点播源") {
-                Text("已启用 \(model.activeSources.count) / \(model.sources.count) · 成人分类过滤已开启").font(.footnote).foregroundStyle(.secondary)
+            Section("片源与订阅") {
+                NavigationLink { SubscriptionHub() } label: {
+                    LabeledContent("订阅管理",value:"\(model.book.feeds.count) 个订阅")
+                }
+                NavigationLink { SourceManager(feedID:nil) } label: {
+                    LabeledContent("全部点播源",value:"已启用 \(model.activeSources.count) / \(model.sources.count)")
+                }
                 Button("手动添加 API") { showSource=true }
-                DisclosureGroup("管理全部点播源（\(model.sources.count)）",isExpanded:$sourcesExpanded) {
-                ForEach(model.sources) { source in
-                    HStack {
-                        VStack(alignment:.leading,spacing:3) { Text(source.name).lineLimit(1); Text(source.url).font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
-                        Spacer()
-                        Toggle("",isOn:Binding(get:{ source.active },set:{_ in model.toggle(source)})).labelsHidden().disabled(source.isAdult == true)
-                    }.swipeActions { Button("删除",role:.destructive){model.remove(source)} }
-                }
-                }
+                Text("已开启成人分类过滤").font(.footnote).foregroundStyle(.secondary)
             }
-            Section("数据源订阅") {
-                TextField("输入 JSON 订阅网址",text:$subscription).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
-                Button { let value=subscription; Task { await model.importSubscription(value) } } label: { if model.connecting { ProgressView() } else { Text("导入订阅") } }
-                    .disabled(subscription.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty || model.connecting)
-                ForEach(model.subscriptions,id:\.self) { url in
-                    VStack(alignment:.leading,spacing:4) {
-                        Text(url).font(.caption).foregroundStyle(.secondary).lineLimit(2)
-                        Button("重新同步") { Task { await model.importSubscription(url) } }.disabled(model.connecting)
-                    }
-                }
+            Section("导入") {
                 Button("导入公开授权测试片源") { Task { await model.importSubscription("https://raw.githubusercontent.com/qjw951215-collab/LibreTV-iOS/main/sources/open-sources.json") } }
                 Button("迁移旧版点播源") { if let server=model.server { Task { await model.migrate(server:server) } } }
             }

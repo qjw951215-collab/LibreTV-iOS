@@ -74,3 +74,61 @@ precondition((try? inactiveCursor.consume(pageOne,source:disabled,category:nil))
 disabled.enabled = true
 disabled.isAdult = true
 precondition((try? inactiveCursor.consume(pageOne,source:disabled,category:nil)) == nil)
+
+let legacySource = VODSource(key:"original",name:"Old",url:"https://EXAMPLE.org:443/movie/")
+let sameSource = VODSource(key:"updated",name:"New",url:"https://example.org/movie")
+let feedURL = "https://example.org/list"
+let payload = SubscriptionReply(name:"Films",sources:[sameSource,legacySource])
+var migrated = SourceBook(oldSources:[legacySource],oldURLs:[feedURL])
+let originalID = migrated.feeds[0].id
+precondition(migrated.entries[0].legacy && migrated.entries[0].owners.isEmpty)
+migrated.sync(originalID,payload)
+precondition(migrated.sources.count == 1 && migrated.sources[0].key == "original")
+precondition(migrated.entries[0].legacy && migrated.entries[0].owners == [originalID])
+var keep = migrated
+keep.delete(originalID,selecting:[])
+precondition(keep.sources.count == 1 && keep.feeds.isEmpty)
+migrated.delete(originalID,selecting:[sameSource.url])
+precondition(migrated.sources.isEmpty)
+var shared = SourceBook()
+let a = shared.add(feedURL)!
+let b = shared.add("https://example.org/list2")!
+shared.sync(a,payload)
+shared.sync(b,payload)
+shared.feeds[0].enabled = false
+precondition(shared.sources.count == 1 && shared.sources[0].active)
+shared.feeds[1].enabled = false
+precondition(!shared.sources[0].active)
+shared.feeds[1].enabled = true
+var manual = shared
+manual.merge([sameSource],origin:.manual)
+manual.delete(a,selecting:[sameSource.url])
+manual.delete(b,selecting:[sameSource.url])
+precondition(manual.sources.count == 1 && manual.sources[0].active)
+var defaultsBook = shared
+defaultsBook.merge([sameSource],origin:.server)
+defaultsBook.delete(a,selecting:[sameSource.url])
+defaultsBook.delete(b,selecting:[sameSource.url])
+precondition(defaultsBook.sources.first?.active == true)
+shared.delete(a,selecting:[sameSource.url])
+precondition(shared.sources[0].active && shared.entries[0].owners == [b])
+shared.entries[0].source.enabled = false
+shared.sync(b,SubscriptionReply(name:nil,sources:[]))
+precondition(shared.sources.isEmpty)
+shared.sync(b,payload)
+precondition(!shared.sources[0].active && shared.sources[0].key == "updated")
+let owner = shared.feeds[0]
+shared.remove([sameSource.url],from:owner)
+shared.sync(b,payload)
+precondition(shared.sources.isEmpty)
+shared.delete(b,selecting:[])
+let again = shared.add(owner.url)!
+shared.sync(again,payload)
+precondition(shared.sources.isEmpty)
+let restoredBook = try JSONDecoder().decode(SourceBook.self,from:JSONEncoder().encode(shared))
+precondition(restoredBook.feeds[0].id == again && restoredBook.sources.isEmpty)
+var oldOffline = SourceBook(oldSources:[legacySource],oldURLs:[feedURL])
+oldOffline.remove([sameSource.url],from:nil)
+oldOffline.sync(oldOffline.feeds[0].id,payload)
+precondition(oldOffline.sources.isEmpty)
+print("Subscription migration, shared ownership, opt-outs, deletion and persistence passed")

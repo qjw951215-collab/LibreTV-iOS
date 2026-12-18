@@ -8,6 +8,8 @@ private struct Batch: Equatable {
     let round: Int
     let retry: Bool
     let refresh: Int
+    var genre: String? = nil
+    var typeIDs: [String:String] = [:]
     var targets: [VODSource] { sources.filter { selected.isEmpty || selected == $0.id } }
 
     func fetch(_ source:VODSource, page:Int, action:String) async -> Response {
@@ -15,7 +17,7 @@ private struct Batch: Equatable {
         for mode in action == "detail" ? ["detail","videolist"] : ["videolist"] {
             do {
                 try Task.checkCancellation()
-                let target = try CatalogPage.endpoint(source,action:mode,page:page,category:category)
+                let target = try CatalogPage.endpoint(source,action:mode,page:page,category:typeIDs[source.id] ?? category)
                 let result = try await APIClient(server:api).request(CatalogPage.self,"proxy",query:[.init(name:"url",value:target)])
                 return .success(result,mode)
             } catch ClientError.unauthorized { return .failure("请重新登录") }
@@ -38,6 +40,7 @@ private enum Response {
     @Published var completed = 0
     @Published var more = false
     @Published var types = [String:String]()
+    @Published var genres = [String:[String:String]]()
     private var cursors = [String:CatalogCursor]()
     private var current: Batch?
     private var pending = Set<String>()
@@ -49,10 +52,12 @@ private enum Response {
         token = run
         if current != batch {
             if batch.round == 0 || current?.sources != batch.sources || current?.api != batch.api ||
-                current?.category != batch.category || current?.selected != batch.selected {
+                current?.genre != batch.genre || current?.typeIDs != batch.typeIDs || current?.category != batch.category || current?.selected != batch.selected {
                 if current?.selected != batch.selected || current?.sources != batch.sources || current?.api != batch.api {
                     types = [:]
                 }
+                genres = [:]
+                more = false
                 movies = []
                 cursors = [:]
                 errors = [:]
@@ -91,13 +96,22 @@ private enum Response {
                     do {
                         var cursor = cursors.removeValue(forKey:id) ?? CatalogCursor()
                         defer { cursors[id] = cursor }
-                        let items = try cursor.consume(data,source:source,category:batch.category)
+                        let items = try cursor.consume(data,source:source,category:batch.typeIDs[id] ?? batch.category)
                         cursor.action = mode
                         if !batch.selected.isEmpty {
                             types.merge(cursor.categories.filter { CatalogPage.allowed($0.value) }) { _, new in new }
                         }
                         errors[id] = nil
-                        movies.append(contentsOf:items)
+                        if batch.genre == nil && batch.selected.isEmpty {
+                            var updated = genres
+                            for (key,name) in cursor.categories where CatalogPage.allowed(name) {
+                                updated[name,default:[:]][id] = key
+                            }
+                            genres = updated
+                        }
+                        if let genre = batch.genre, batch.typeIDs[id] == nil {
+                            movies.append(contentsOf:items.filter { $0.typeName == genre })
+                        } else { movies.append(contentsOf:items) }
                     } catch { errors[id] = "返回页码异常" }
                 }
             }
@@ -109,6 +123,8 @@ private enum Response {
 }
 
 struct CatalogScreen: View {
+    var genre: String? = nil
+    var typeIDs: [String:String] = [:]
     @EnvironmentObject var model: AppModel
     @StateObject private var shelf = Shelf()
     @State private var selected = ""
@@ -120,7 +136,7 @@ struct CatalogScreen: View {
     private func reset() { round = 0; retry = false }
     var body: some View {
         let sources = model.activeSources
-        let batch = Batch(api:model.server,sources:sources,selected:selected,category:category,round:round,retry:retry,refresh:refresh)
+        let batch = Batch(api:model.server,sources:sources,selected:selected,category:category,round:round,retry:retry,refresh:refresh,genre:genre,typeIDs:typeIDs)
         ScrollView {
             VStack(alignment:.leading,spacing:16) {
                 HStack {
@@ -134,7 +150,7 @@ struct CatalogScreen: View {
                             .lineLimit(1)
                     }
                     Spacer()
-                    if !selected.isEmpty {
+                    if !selected.isEmpty && genre == nil {
                         Menu {
                             Button("全部分类") { category = nil; reset() }
                             ForEach(shelf.types.keys.sorted(),id:\.self) { key in
@@ -166,8 +182,8 @@ struct CatalogScreen: View {
                         ForEach(shelf.movies) { movie in
                             NavigationLink { DetailScreen(movie:movie) } label: {
                                 VStack(alignment:.leading,spacing:4) {
-                                    Poster(url:model.client?.imageURL(movie.pic),title:movie.name,rating:movie.year)
-                                    Text(movie.sourceName).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                                    Poster(url:model.client?.imageURL(movie.pic),title:movie.name,rating:movie.score)
+                                    Text([movie.year,movie.sourceName].compactMap { $0 }.joined(separator:" · ")).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                                 }
                             }.buttonStyle(.plain)
                         }
@@ -185,8 +201,137 @@ struct CatalogScreen: View {
                 }
             }.padding()
         }
-        .navigationTitle("片库")
+        .navigationTitle(genre ?? "片库")
         .task(id:batch) { await shelf.load(batch) }
         .onChange(of:sources) { _ in selected = ""; category = nil; reset() }
+    }
+}
+
+struct MediaHome: View {
+    @EnvironmentObject var model: AppModel
+    @StateObject private var shelf = Shelf()
+    let refresh: Int
+    let openCatalog: () -> Void
+
+    private func art(_ movie:Movie?,width:CGFloat,height:CGFloat) -> some View {
+        CachedRemoteImage(url:model.client?.imageURL(movie?.pic)) { phase in
+            if let image = phase.image { image.resizable().scaledToFill() }
+            else {
+                LinearGradient(colors:[Color.indigo.opacity(0.65),Color.teal.opacity(0.6)],startPoint:.topLeading,endPoint:.bottomTrailing)
+                    .overlay { Image(systemName:"film").font(.title2) }
+            }
+        }.frame(width:width,height:height).clipped()
+    }
+
+    private func clock(_ value:Double) -> String {
+        let seconds = Int(max(0,min(999999,value)))
+        return String(format:"%d:%02d",seconds/60,seconds%60)
+    }
+
+    private func resume(_ record:WatchRecord) -> some View {
+        NavigationLink { DetailScreen(movie:record.movie,initialEpisode:record.episode) } label: {
+            VStack(alignment:.leading,spacing:7) {
+                art(record.movie,width:222,height:126)
+                    .overlay(LinearGradient(colors:[.black.opacity(0.45),.clear,.black.opacity(0.9)],startPoint:.top,endPoint:.bottom))
+                    .overlay(alignment:.topLeading) {
+                        Label(record.movie.sourceName,systemImage:"play.circle.fill")
+                            .font(.caption2.bold()).lineLimit(1).padding(9)
+                    }
+                    .overlay(alignment:.bottom) {
+                        VStack(spacing:6) {
+                            HStack {
+                                Text("第\(record.episode+1)集")
+                                Spacer()
+                                Text(clock(record.resumeTime) + (record.duration.map { " / " + clock($0) } ?? ""))
+                            }.font(.caption.monospacedDigit()).padding(.horizontal,10)
+                            ProgressView(value:record.progress).tint(.cyan)
+                        }
+                    }.clipShape(RoundedRectangle(cornerRadius:15))
+                Text(record.movie.name).font(.subheadline.bold()).lineLimit(1)
+            }.frame(width:222)
+        }.buttonStyle(.plain)
+    }
+
+    private func tile(_ name:String,_ films:[Movie]) -> some View {
+        HStack(spacing:0) {
+            Text(name).font(.headline).lineLimit(2).minimumScaleFactor(0.75)
+            Spacer(minLength:4)
+            ZStack {
+                ForEach(Array(films.prefix(3).enumerated()),id:\.offset) { index,movie in
+                    art(movie,width:48,height:72).clipShape(RoundedRectangle(cornerRadius:6))
+                        .shadow(radius:5).rotationEffect(.degrees(Double(index)*9-8))
+                        .offset(x:CGFloat(index)*13-13,y:CGFloat(index)*3)
+                }
+                if films.isEmpty { Image(systemName:"film.stack.fill").font(.title) }
+            }.frame(width:70)
+        }.padding(.horizontal,13).frame(width:175,height:99)
+        .background(LinearGradient(colors:[.indigo.opacity(0.5),.teal.opacity(0.25)],startPoint:.topLeading,endPoint:.bottomTrailing))
+        .clipShape(RoundedRectangle(cornerRadius:16))
+        .overlay { RoundedRectangle(cornerRadius:16).stroke(.white.opacity(0.12)) }
+    }
+
+    private func rail(_ name:String,_ films:[Movie]) -> some View {
+        VStack(alignment:.leading,spacing:12) {
+            NavigationLink { CatalogScreen(genre:name,typeIDs:shelf.genres[name] ?? [:]) } label: {
+                HStack {
+                    Text(name).font(.title3.bold())
+                    Spacer()
+                    Text("已加载 \(films.count)").font(.caption).foregroundStyle(.secondary)
+                    Image(systemName:"chevron.right").font(.caption.bold())
+                }
+            }.buttonStyle(.plain)
+            ScrollView(.horizontal,showsIndicators:false) {
+                LazyHStack(alignment:.top,spacing:12) {
+                    ForEach(Array(films.prefix(16))) { movie in
+                        NavigationLink { DetailScreen(movie:movie) } label: {
+                            VStack(alignment:.leading,spacing:5) {
+                                Poster(url:model.client?.imageURL(movie.pic),title:movie.name,rating:movie.score)
+                                if let year = movie.year { Text(year).font(.caption).foregroundStyle(.secondary) }
+                            }.frame(width:116)
+                        }.buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+    }
+
+    var body: some View {
+        let batch = Batch(api:model.server,sources:model.activeSources,selected:"",category:nil,round:0,retry:false,refresh:refresh)
+        let groups = Dictionary(grouping:shelf.movies.filter { !($0.typeName ?? "").isEmpty },by:{ $0.typeName ?? "" })
+        let names = Set(groups.keys).union(shelf.genres.keys).sorted()
+        LazyVStack(alignment:.leading,spacing:18) {
+            if !model.history.isEmpty {
+                NavigationLink { LibraryScreen() } label: {
+                    Label("继续观看",systemImage:"play.fill").font(.title3.bold())
+                }.buttonStyle(.plain)
+                ScrollView(.horizontal,showsIndicators:false) {
+                    LazyHStack(spacing:12) { ForEach(model.history) { record in resume(record) } }
+                }
+            }
+            HStack {
+                Text("我的媒体").font(.title3.bold())
+                if shelf.busy { ProgressView().controlSize(.small) }
+                Spacer()
+                Button("全部片源",action:openCatalog).font(.subheadline)
+            }
+            ScrollView(.horizontal,showsIndicators:false) {
+                LazyHStack(spacing:12) {
+                    Button { openCatalog() } label: { tile("全部影片",shelf.movies) }.buttonStyle(.plain)
+                    ForEach(names,id:\.self) { name in
+                        NavigationLink { CatalogScreen(genre:name,typeIDs:shelf.genres[name] ?? [:]) } label: {
+                            tile(name,groups[name] ?? [])
+                        }.buttonStyle(.plain)
+                    }
+                }
+            }
+            if model.activeSources.isEmpty {
+                NavigationLink("添加或管理订阅") { SubscriptionHub() }
+            } else if !shelf.errors.isEmpty {
+                Button("\(shelf.errors.count) 个片源未载入 · 前往片库重试",action:openCatalog).font(.caption)
+            }
+            ForEach(groups.keys.sorted(),id:\.self) { name in rail(name,groups[name] ?? []) }
+        }
+        .task(id:batch) { await shelf.load(batch) }
+
     }
 }

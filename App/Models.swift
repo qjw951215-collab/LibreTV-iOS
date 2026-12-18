@@ -27,6 +27,7 @@ struct Movie: Codable, Identifiable, Hashable {
     let remarks: String?
     let sourceUrl: String?
     let isAdult: Bool?
+    var score: String? = nil
     var id: String { sourceKey + "_" + vodId }
 }
 struct FilmInfo: Codable {

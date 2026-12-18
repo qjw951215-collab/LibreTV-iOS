@@ -22,7 +22,7 @@ jobs:
           s = s.replace('        return url("proxy", query: [.init(name:"url", value:text)])', '        if ProcessInfo.processInfo.arguments.contains("--ui-preview") { return link }\n        return url("proxy", query: [.init(name:"url", value:text)])', 1)
           anchor='        guard let url = url(path, query: query)'
           assert anchor in s
-          s=s.replace(anchor,'''        if path == "proxy", ProcessInfo.processInfo.arguments.contains("--screen-catalog") {
+          s=s.replace(anchor,'''        if path == "proxy", ProcessInfo.processInfo.arguments.contains("--ui-preview") {
                       let studio = query.first?.value?.contains("studio.json") == true
                       let items = try JSONSerialization.jsonObject(with:Data(contentsOf:Bundle.main.url(forResource:"CatalogFixture",withExtension:"json")!)) as! [[String:Any]]
                       let list = studio ? Array(items.suffix(1)) : Array(items.prefix(2))
@@ -48,7 +48,9 @@ jobs:
                           VODSource(key:"open",name:"公开授权影片",url:"https://example.com/api.php/provide/vod",isAdult:false,enabled:true),
                           VODSource(key:"studio",name:"开放动画",url:"https://example.com/studio.json",isAdult:false,enabled:true)
                       ]
-                      sources = demoSources
+                      book = SourceBook()
+                      let demoID = book.add("https://example.com/sources.json")!
+                      book.sync(demoID,SubscriptionReply(name:"开放电影精选",sources:demoSources))
                       recommendations = posters.enumerated().map { index, p in
                           Trending(id:String(index),title:p.0,cover:p.1,rating:nil)
                       }
@@ -56,11 +58,11 @@ jobs:
                           Movie(sourceKey:"open",sourceName:"公开授权影片",vodId:String(index+1),name:p.0,pic:p.1,typeName:"开放电影",year:p.2,area:"荷兰",remarks:"CC BY 3.0",sourceUrl:demoSources[0].url,isAdult:false)
                       }
                       favorites = Array(results.prefix(2))
-                      history = results.first.map { [WatchRecord(movie:$0,episode:0,position:120,duration:360)] } ?? []
+                      history = results.prefix(2).map { WatchRecord(movie:$0,episode:0,position:120,duration:360) }
                       recentSearches = ["开放电影","动画"]
                       searched = true
                       keyword = "开放电影"
-                      subscriptions = ["https://example.com/sources.json"]
+
                   }
           '''
           s = s.replace(anchor, anchor+fixture, 1)
@@ -69,7 +71,7 @@ jobs:
           import json,re
           films=re.findall(r'\("([^"]+)", "(https://[^"]+)", "(\d{4})"\)',fixture)
           assert len(films)==3
-          Path("App/CatalogFixture.json").write_text(json.dumps([dict(vod_id=i+1,vod_name=name,vod_pic=pic,vod_year=year,type_id=1,type_name="开放电影") for i,(name,pic,year) in enumerate(films)]))
+          Path("App/CatalogFixture.json").write_text(json.dumps([dict(vod_id=i+1,vod_name=name,vod_pic=pic,vod_year=year,type_id=1 if i<2 else 2,type_name="动画片" if i<2 else "科幻片") for i,(name,pic,year) in enumerate(films)]))
           p=Path("App/LibreTVApp.swift")
           s=p.read_text()
           anchor='    @State private var tab: AppTab = .home'
@@ -77,7 +79,8 @@ jobs:
           s=s.replace(anchor,'    @State private var tab: AppTab = ProcessInfo.processInfo.arguments.contains("--screen-catalog") ? .catalog : ProcessInfo.processInfo.arguments.contains("--screen-search") ? .search : ProcessInfo.processInfo.arguments.contains("--screen-settings") ? .settings : ProcessInfo.processInfo.arguments.contains("--screen-library") ? .library : .home',1)
           anchor='            if model.verified {'
           assert anchor in s
-          s=s.replace(anchor,'            if ProcessInfo.processInfo.arguments.contains("--screen-detail"), let movie = model.results.first {\n                NavigationStack { DetailScreen(movie:movie) }\n            } else if model.verified {',1)
+          s=s.replace(anchor,'            if ProcessInfo.processInfo.arguments.contains("--screen-subscriptions") { NavigationStack { SubscriptionHub() } } else if ProcessInfo.processInfo.arguments.contains("--screen-category") { NavigationStack { CatalogScreen(genre:"动画片") } } else {\n            if ProcessInfo.processInfo.arguments.contains("--screen-detail"), let movie = model.results.first {\n                NavigationStack { DetailScreen(movie:movie) }\n            } else if model.verified {',1)
+          s=s.replace('                ConnectionScreen()', '                ConnectionScreen()\n            }',1)
           anchor='        do { detail=try await model.detail(movie) } catch { self.error=error.localizedDescription }'
           assert anchor in s
           s=s.replace(anchor,'''
@@ -127,12 +130,12 @@ jobs:
           test -d "$APP"
           test -f "$APP/PreviewClip.mp4"
           xcrun simctl install "$DEVICE" "$APP"
-      - name: Capture six simulator screens
+      - name: Capture eight simulator screens
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p docs/screenshots
-          for SCREEN in home catalog search detail library settings; do
+          for SCREEN in home catalog search detail library settings subscriptions category; do
             xcrun simctl terminate "$DEVICE" com.libretv.ios.client || true
             xcrun simctl launch "$DEVICE" com.libretv.ios.client --ui-preview "--screen-$SCREEN"
             sleep 8
@@ -145,8 +148,8 @@ jobs:
           from pathlib import Path
           import hashlib
           files=list(Path("docs/screenshots").glob("*.png"))
-          assert len(files)==6
-          assert len({hashlib.sha256(p.read_bytes()).hexdigest() for p in files})==6, "Screenshots must be distinct"
+          assert len(files)==8
+          assert len({hashlib.sha256(p.read_bytes()).hexdigest() for p in files})==8, "Screenshots must be distinct"
           PY
       - uses: actions/upload-artifact@v6
         with:
@@ -214,7 +217,7 @@ jobs:
           start="<!-- native-ui-gallery:start -->"
           end="<!-- native-ui-gallery:end -->"
           gallery="""<!-- native-ui-gallery:start -->
-          ## 原生界面预览（1.1）
+          ## 原生界面预览（1.2）
 
           以下由 iPhone 模拟器运行 SwiftUI 客户端获取，使用独立示例数据；不是网页截图，也不包含任何账号、密码或私人服务器记录。海报为 Blender Foundation 开放电影素材。
 
@@ -225,6 +228,10 @@ jobs:
           | 片库 | 我的 | 设置 |
           | :---: | :---: | :---: |
           | <img src="docs/screenshots/catalog.png" width="230" alt="全源片库"> | <img src="docs/screenshots/library.png" width="230" alt="收藏与历史"> | <img src="docs/screenshots/settings.png" width="230" alt="设置与片源"> |
+
+          | 订阅管理 | 分类浏览 |
+          | :---: | :---: |
+          | <img src="docs/screenshots/subscriptions.png" width="230" alt="订阅管理"> | <img src="docs/screenshots/category.png" width="230" alt="分类浏览"> |
 
           | 竖屏播放 | 横屏播放 | 退出横屏 |
           | :---: | :---: | :---: |

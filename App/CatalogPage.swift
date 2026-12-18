@@ -19,7 +19,8 @@ struct CatalogPage: Decodable {
                 else if let s = try? data.decode(String.self,forKey:key) {
                     let value = s.trimmingCharacters(in:.whitespacesAndNewlines)
                     if !value.isEmpty { fields[name] = value }
-                } else if let flag = try? data.decode(Bool.self,forKey:key) { fields[name] = String(flag) }
+                } else if let rating = try? data.decode(Double.self,forKey:key) { fields[name] = String(rating) }
+                else if let flag = try? data.decode(Bool.self,forKey:key) { fields[name] = String(flag) }
             }
         }
         subscript(_ name:String) -> String? { fields[name] }
@@ -86,10 +87,11 @@ struct CatalogCursor {
             guard category == nil || type.isEmpty || type == category,
                   CatalogPage.allowed(name), CatalogPage.allowed(row["type_name"] ?? ""),
                   !["1","true"].contains(row["isAdult"] ?? "") else { continue }
+            let score = row["vod_douban_score"] ?? row["vod_score"]
             movies.append(Movie(sourceKey:source.url,sourceName:source.name,vodId:id,
                                 name:title,pic:row["vod_pic"],typeName:row["type_name"] ?? name,
                                 year:row["vod_year"],area:row["vod_area"],remarks:row["vod_remarks"],
-                                sourceUrl:source.url,isAdult:false))
+                                sourceUrl:source.url,isAdult:false,score:(Double(score ?? "") ?? 0) > 0 ? score : nil))
         }
         finished = seen.count == count || next >= (data.last ?? Int.max)
         next += 1

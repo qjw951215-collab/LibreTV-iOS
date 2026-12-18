@@ -6,8 +6,24 @@ import SwiftUI
     @Published var verified = false
     @Published var connecting = false
     @Published var message: String?
-    @Published var sources: [VODSource] = [] { didSet { save(sources, key:"native.vodSources") } }
-    @Published var subscriptions: [String] = [] { didSet { save(subscriptions, key:"native.subscriptions") } }
+    @Published var book = SourceBook() {
+        didSet {
+            save(book,key:"native.sourceBook.v1")
+            if oldValue.sources != book.sources {
+                detailCache.removeAll()
+                if searched || searchBusy {
+                    searchTask?.cancel()
+                    results = []
+                    searchBusy = false
+                    searched = false
+                    searchError = nil
+                    failures = 0
+                }
+            }
+        }
+    }
+    var sources: [VODSource] { book.sources }
+    @Published var syncing = Set<UUID>()
     @Published var favorites: [Movie] = [] { didSet { save(favorites,key:"native.favorites") } }
     @Published var history: [WatchRecord] = [] { didSet { save(history,key:"native.history") } }
     @Published var recommendations: [Trending] = []
@@ -33,8 +49,10 @@ import SwiftUI
     var activeSources: [VODSource] { sources.filter { $0.active } }
     init() {
         address = UserDefaults.standard.string(forKey:"LibreTVServerAddress") ?? ""
-        sources = read([VODSource].self,key:"native.vodSources") ?? []
-        subscriptions = read([String].self,key:"native.subscriptions") ?? []
+        book = read(SourceBook.self,key:"native.sourceBook.v1") ??
+            SourceBook(oldSources:read([VODSource].self,key:"native.vodSources") ?? [],
+                       oldURLs:read([String].self,key:"native.subscriptions") ?? [])
+        save(book,key:"native.sourceBook.v1")
         favorites = read([Movie].self,key:"native.favorites") ?? []
         history = read([WatchRecord].self,key:"native.history") ?? []
         recentSearches = read([String].self,key:"native.recentSearches") ?? []
@@ -72,7 +90,7 @@ import SwiftUI
             verified = state.verified
             if !state.passwordRequired { message = "服务器未设置访问密码" }
             if verified {
-                merge(state.defaultSources ?? [])
+                book.merge(state.defaultSources ?? [],origin:.server)
                 loadTrending(category)
             }
         } catch { report(error) }
@@ -86,7 +104,7 @@ import SwiftUI
             let status = try await api.request(StatusReply.self,"status")
             verified = status.verified
             guard verified else { message = "登录没有完成，请重试"; return }
-            merge(status.defaultSources ?? [])
+            book.merge(status.defaultSources ?? [],origin:.server)
             loadTrending(category)
         } catch { report(error) }
     }
@@ -98,33 +116,48 @@ import SwiftUI
         if let e = error as? ClientError, case .unauthorized = e { verified = false }
         if !(error is CancellationError) { message = error.localizedDescription }
     }
-    func merge(_ incoming: [VODSource]) {
-        var seen = Set(sources.map { $0.url })
-        let new = incoming.map { $0.normalized() }.filter { !$0.url.isEmpty && seen.insert($0.url).inserted }
-        sources += new
-    }
     func addSource(name: String,url: String,detail: String) {
         guard let u = URL(string:url.trimmingCharacters(in:.whitespacesAndNewlines)), let scheme = u.scheme?.lowercased(),
               ["http","https"].contains(scheme), u.host != nil else { message = "点播 API 地址无效"; return }
-        merge([VODSource(name:name.isEmpty ? u.host ?? "自定义源" : name,url:u.absoluteString,detail:detail.isEmpty ? nil : detail,isAdult:false,enabled:true)])
+        book.merge([VODSource(name:name.isEmpty ? u.host ?? "自定义源" : name,url:u.absoluteString,detail:detail.isEmpty ? nil : detail,isAdult:false,enabled:true)],origin:.manual)
     }
-    func toggle(_ item: VODSource) {
-        if let i = sources.firstIndex(where:{$0.id == item.id}) { sources[i].enabled = !item.active }
+    func importSubscription(_ raw:String) async {
+        guard let id = book.add(raw) else { message = "请输入有效的 HTTP 或 HTTPS 订阅网址"; return }
+        await refreshFeeds([id])
     }
-    func remove(_ item: VODSource) { sources.removeAll{$0.id == item.id} }
-    func importSubscription(_ raw: String) async {
-        guard let api = client, let value = URL(string:raw.trimmingCharacters(in:.whitespacesAndNewlines)),
-              ["http","https"].contains(value.scheme?.lowercased() ?? ""), value.host != nil else { message = "订阅地址无效"; return }
-        connecting = true; message = nil
-        defer { connecting = false }
-        do {
-            let list = try await api.request(SubscriptionReply.self,"source-list",query:[.init(name:"url",value:value.absoluteString)])
-            let before = sources.count
-            merge(list.sources)
-            if !subscriptions.contains(value.absoluteString) { subscriptions.append(value.absoluteString) }
-            message = "已导入 \(sources.count-before) 个新点播源（已有源自动去重）"
-        } catch { report(error) }
+
+    func refreshFeeds(_ ids:Set<UUID>) async {
+        guard let api = client, syncing.isEmpty else { return }
+        let jobs = book.feeds.filter { ids.contains($0.id) }
+        syncing = Set(jobs.map(\.id))
+        defer { syncing.removeAll() }
+        await withTaskGroup(of:(UUID,SubscriptionReply?,String?).self) { group in
+            var queue = jobs.makeIterator()
+            var running = 0
+            while !Task.isCancelled && verified && server == api.server {
+                while running < 3, let feed = queue.next() {
+                    running += 1
+                    group.addTask {
+                        do {
+                            guard !SourceBook.canonical(feed.url).isEmpty else { return (feed.id,nil,"订阅地址无效") }
+                            let data = try await api.request(SubscriptionReply.self,"source-list",query:[.init(name:"url",value:feed.url)])
+                            return (feed.id,data,nil)
+                        } catch ClientError.unauthorized { return (feed.id,nil,"请重新登录后再同步") }
+                        catch is URLError { return (feed.id,nil,"网络连接失败，请重试") }
+                        catch { return (feed.id,nil,"同步失败，请检查地址和订阅格式") }
+                    }
+                }
+                guard let (id,data,error) = await group.next(), verified, server == api.server, !Task.isCancelled else { break }
+                running -= 1
+                syncing.remove(id)
+                guard let i = book.feeds.firstIndex(where:{ $0.id == id }) else { continue }
+                if let data { book.sync(id,data) }
+                else { book.feeds[i].error = error }
+            }
+            group.cancelAll()
+        }
     }
+
     func loadTrending(_ selection: HotCategory,force:Bool = false) {
         category = selection
         trendTask?.cancel()
@@ -238,7 +271,7 @@ import SwiftUI
                 if old.selectedKeys != nil { item.enabled = selected.contains(item.key ?? "") }
                 return item
             }
-            merge(copied)
+            book.merge(copied,origin:.legacy)
             if !automatic { message = "已读取旧版 \(copied.count) 个点播源" }
         } else if !automatic { message = "未找到可迁移的旧版数据，请重新导入订阅" }
         legacy = nil
