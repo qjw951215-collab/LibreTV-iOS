@@ -98,7 +98,7 @@ jobs:
           s = player.read_text()
           anchor = '.onAppear { session.start(); scheduleHide() }'
           assert anchor in s
-          s = s.replace(anchor, '.onAppear { session.start(); scheduleHide(); if ProcessInfo.processInfo.arguments.contains("--screen-player") { Task { try? await Task.sleep(nanoseconds:8_000_000_000); rotate(true); try? await Task.sleep(nanoseconds:9_000_000_000); rotate(false) } } }',1)
+          s = s.replace(anchor, '.onAppear { session.start(); scheduleHide(); if ProcessInfo.processInfo.arguments.contains("--screen-player") { Task { let dir = FileManager.default.urls(for:.documentDirectory,in:.userDomainMask)[0]; for step in ["landscape","returned"] { let path = dir.appendingPathComponent(step).path; while !FileManager.default.fileExists(atPath:path) { try? await Task.sleep(nanoseconds:300_000_000) }; rotate(step == "landscape") } } } }',1)
           player.write_text(s)
           import shutil
           shutil.copyfile("Tests/fixtures/playback-bars.mp4","App/PreviewClip.mp4")
@@ -114,7 +114,7 @@ jobs:
         run: |
           set -euo pipefail
           xcodebuild -version
-          command -v xcodegen || brew install xcodegen
+          command -v xcodegen || HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
           python3 scripts/make_icon.py
           xcodegen generate
           DEVICE=$(xcrun simctl list devices available -j | python3 -c 'import sys,json; d=[x for k,v in json.load(sys.stdin)["devices"].items() if "iOS" in k for x in v if x["isAvailable"] and "iPhone" in x["name"]]; d.sort(key=lambda x:(x["name"]!="iPhone 16 Pro", x["name"]!="iPhone 17 Pro")); print(d[0]["udid"])')
@@ -159,16 +159,39 @@ jobs:
           set -euo pipefail
           mkdir -p playback-smoke
           xcrun simctl terminate "$DEVICE" com.libretv.ios.client || true
-          xcrun simctl launch "$DEVICE" com.libretv.ios.client --ui-preview --screen-player
-          sleep 5
-          xcrun simctl io "$DEVICE" screenshot playback-smoke/portrait.png
-          sleep 8
-          xcrun simctl io "$DEVICE" screenshot playback-smoke/landscape.png
-          sleep 9
-          xcrun simctl io "$DEVICE" screenshot playback-smoke/returned.png
-          xcrun simctl terminate "$DEVICE" com.libretv.ios.client || true
           python3 -m venv "$RUNNER_TEMP/frame-check"
           "$RUNNER_TEMP/frame-check/bin/pip" install --quiet Pillow
+          export SIGNAL_DIR="$(xcrun simctl get_app_container "$DEVICE" com.libretv.ios.client data)/Documents"
+          mkdir -p "$SIGNAL_DIR"
+          xcrun simctl launch "$DEVICE" com.libretv.ios.client --ui-preview --screen-player
+          "$RUNNER_TEMP/frame-check/bin/python" - <<'PY'
+          import os, sys, subprocess, time
+          from pathlib import Path
+          from PIL import Image
+          sys.path.insert(0, ".github/scripts")
+          from verify_playback import evidence, valid_video
+          for step in ("portrait", "landscape", "returned"):
+              if step != "portrait":
+                  (Path(os.environ["SIGNAL_DIR"]) / step).touch()
+              path = Path("playback-smoke") / (step + ".png")
+              for attempt in range(10):
+                  time.sleep(2)
+                  subprocess.run(["xcrun","simctl","io",os.environ["DEVICE"],"screenshot",str(path)],check=True)
+                  with Image.open(path) as raw:
+                      frame = raw.convert("RGB")
+                  x = evidence(frame,"x")
+                  y = max(evidence(frame,"y"),evidence(frame,"y",True))
+                  print(step,frame.size,x,y,flush=True)
+                  if step == "landscape":
+                      ready = (frame.width > frame.height and x >= 2) or (frame.width < frame.height and x < 2 and y >= 2)
+                  else:
+                      ready = frame.width < frame.height and x >= 2
+                  if ready and valid_video(frame):
+                      break
+              else:
+                  raise RuntimeError("Timed out waiting for rendered " + step)
+          PY
+          xcrun simctl terminate "$DEVICE" com.libretv.ios.client || true
           "$RUNNER_TEMP/frame-check/bin/python" .github/scripts/verify_playback.py playback-smoke
       - uses: actions/upload-artifact@v6
         if: always()

@@ -68,3 +68,9 @@ precondition(repeated.isEmpty && otherCursor.finished)
 precondition((try? catalogPage(#"{"code":0,"list":[]}"#)) == nil)
 precondition((try? catalogPage(#"{"list":[{"invalid":true}]}"#)) == nil)
 print("Catalog pagination, identity, filtering and request checks passed")
+
+var inactiveCursor = CatalogCursor()
+precondition((try? inactiveCursor.consume(pageOne,source:disabled,category:nil)) == nil)
+disabled.enabled = true
+disabled.isAdult = true
+precondition((try? inactiveCursor.consume(pageOne,source:disabled,category:nil)) == nil)
