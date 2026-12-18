@@ -2,6 +2,12 @@ name: Build LibreTV IPA
 on:
   push:
     branches: [main]
+    paths:
+      - "App/**"
+      - "Tests/**"
+      - "scripts/**"
+      - "project.yml"
+      - ".github/workflows/build.yml"
   workflow_dispatch:
 permissions:
   contents: read
