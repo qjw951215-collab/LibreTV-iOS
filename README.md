@@ -33,9 +33,7 @@
 保留原应用，用与旧版一致的签名团队、App ID 前缀和签名后 Bundle ID 安装。项目默认标识为 `com.libretv.ios.client`。关闭多开和随机改标识功能。若提示必须删除旧版，请先取消并检查签名。正常覆盖会沿用原有服务器、订阅、收藏和观看记录，登录过期后需重新验证。建议提前备份。
 
 <!-- native-ui-gallery:start -->
-## 原生界面预览（1.2）
-
-以下展示上一版已验证界面；1.2.1 截图验收后自动更新。
+## 原生界面预览（1.2.1）
 
 以下由 iPhone 模拟器运行 SwiftUI 客户端获取，使用独立示例数据；不是网页截图，也不包含任何账号、密码或私人服务器记录。海报为 Blender Foundation 开放电影素材。
 
@@ -57,8 +55,9 @@
 
 播放截图采用自制彩条视频，验证真实画面在横竖屏间仍可渲染；若模拟器返回旋转后的竖向原始缓冲图，仅在确认实际彩条方向正确后将截图归正。
 
-示例海报：© Blender Foundation / [Big Buck Bunny](https://commons.wikimedia.org/wiki/File:Big_buck_bunny_poster_big.jpg)、[Sintel](https://commons.wikimedia.org/wiki/File:Sintel_poster.jpg)、[Tears of Steel](https://commons.wikimedia.org/wiki/File:Tos-poster.png)，[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)。截图仅展示客户端布局，不表示所有影片均有授权播放源。[当前模拟器截图记录](https://github.com/qjw951215-collab/LibreTV-iOS/actions/runs/50282115457)。
+示例海报：© Blender Foundation / [Big Buck Bunny](https://commons.wikimedia.org/wiki/File:Big_buck_bunny_poster_big.jpg)、[Sintel](https://commons.wikimedia.org/wiki/File:Sintel_poster.jpg)、[Tears of Steel](https://commons.wikimedia.org/wiki/File:Tos-poster.png)，[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)。截图仅展示客户端布局，不表示所有影片均有授权播放源。[当前模拟器截图记录](https://github.com/qjw951215-collab/LibreTV-iOS/actions/runs/50298117082)。
 <!-- native-ui-gallery:end -->
+
 
 
 
