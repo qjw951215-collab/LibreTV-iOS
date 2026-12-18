@@ -205,7 +205,7 @@ import SwiftUI
         guard let api = client else { throw ClientError.message("未设置服务器") }
         let cacheKey=api.server.absoluteString+"|"+movie.id
         if let value=detailCache[cacheKey], Date().timeIntervalSince(value.0)<120 { return value.1 }
-        let source = sources.first{$0.key == movie.sourceKey || $0.url == movie.sourceUrl}
+        let source = sources.first{$0.url == movie.sourceUrl} ?? sources.first{$0.key == movie.sourceKey}
         guard let resolved = source ?? movie.sourceUrl.map({ VODSource(key:movie.sourceKey,name:movie.sourceName,url:$0) }),
               let raw = String(data:try JSONEncoder().encode(resolved),encoding:.utf8) else { throw ClientError.message("该影片的数据源已移除") }
         let detail=try await api.request(FilmDetail.self,"detail",query:[.init(name:"id",value:movie.vodId),.init(name:"source",value:raw)])

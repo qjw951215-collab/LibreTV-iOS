@@ -15,7 +15,7 @@ struct LibreTVApp: App {
         }
     }
 }
-enum AppTab: Hashable { case home, search, library, settings }
+enum AppTab: Hashable { case home, catalog, search, library, settings }
 
 struct RootScreen: View {
     @EnvironmentObject var model: AppModel
@@ -25,8 +25,10 @@ struct RootScreen: View {
         Group {
             if model.verified {
                 TabView(selection:$tab) {
-                    NavigationStack { HomeScreen(onSearch:{ title in tab = .search; model.search(title) }) }
+                    NavigationStack { HomeScreen(onCatalog:{ tab = .catalog },onSearch:{ title in tab = .search; model.search(title) }) }
                         .tabItem { Label("首页",systemImage:"house.fill") }.tag(AppTab.home)
+                    NavigationStack { CatalogScreen() }
+                        .tabItem { Label("片库",systemImage:"film.stack") }.tag(AppTab.catalog)
                     NavigationStack { SearchScreen() }
                         .tabItem { Label("搜索",systemImage:"magnifyingglass") }.tag(AppTab.search)
                     NavigationStack { LibraryScreen() }
@@ -155,6 +157,7 @@ struct Poster: View {
 
 struct HomeScreen: View {
     @EnvironmentObject var model: AppModel
+    let onCatalog: () -> Void
     let onSearch: (String)->Void
     @State private var heroIndex = 0
     private let cols=[GridItem(.adaptive(minimum:104,maximum:180),spacing:12)]
@@ -181,6 +184,14 @@ struct HomeScreen: View {
                         Image(systemName:"arrow.right").foregroundStyle(.secondary)
                     }.padding(13).background(cardBackground,in:RoundedRectangle(cornerRadius:14))
                 }.buttonStyle(.plain).accessibilityLabel("打开搜索")
+                Button(action:onCatalog) {
+                    HStack {
+                        Label("浏览全部片源",systemImage:"film.stack").font(.headline)
+                        Spacer()
+                        Text("\(model.activeSources.count) 个已启用").font(.caption)
+                        Image(systemName:"chevron.right").font(.caption.bold())
+                    }.padding(14).background(Color.cyan.opacity(0.12),in:RoundedRectangle(cornerRadius:14))
+                }
                 if !model.recommendations.isEmpty {
                     TabView(selection:$heroIndex) {
                         ForEach(Array(model.recommendations.prefix(5).enumerated()),id:\.offset) { index, hero in

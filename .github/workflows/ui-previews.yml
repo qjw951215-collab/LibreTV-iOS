@@ -20,6 +20,16 @@ jobs:
           p = Path("App/APIClient.swift")
           s = p.read_text()
           s = s.replace('        return url("proxy", query: [.init(name:"url", value:text)])', '        if ProcessInfo.processInfo.arguments.contains("--ui-preview") { return link }\n        return url("proxy", query: [.init(name:"url", value:text)])', 1)
+          anchor='        guard let url = url(path, query: query)'
+          assert anchor in s
+          s=s.replace(anchor,'''        if path == "proxy", ProcessInfo.processInfo.arguments.contains("--screen-catalog") {
+                      let studio = query.first?.value?.contains("studio.json") == true
+                      let items = try JSONSerialization.jsonObject(with:Data(contentsOf:Bundle.main.url(forResource:"CatalogFixture",withExtension:"json")!)) as! [[String:Any]]
+                      let list = studio ? Array(items.suffix(1)) : Array(items.prefix(2))
+                      let payload = try JSONSerialization.data(withJSONObject:["page":1,"pagecount":"1","list":list] as [String:Any])
+                      return try JSONDecoder().decode(T.self,from:payload)
+                  }
+          '''+anchor,1)
           p.write_text(s)
           p = Path("App/NativeClient.swift")
           s = p.read_text()
@@ -56,11 +66,15 @@ jobs:
           s = s.replace(anchor, anchor+fixture, 1)
           s = s.replace('    func startup() async {','    func startup() async {\n        if ProcessInfo.processInfo.arguments.contains("--ui-preview") { return }',1)
           p.write_text(s)
+          import json,re
+          films=re.findall(r'\("([^"]+)", "(https://[^"]+)", "(\d{4})"\)',fixture)
+          assert len(films)==3
+          Path("App/CatalogFixture.json").write_text(json.dumps([dict(vod_id=i+1,vod_name=name,vod_pic=pic,vod_year=year,type_id=1,type_name="开放电影") for i,(name,pic,year) in enumerate(films)]))
           p=Path("App/LibreTVApp.swift")
           s=p.read_text()
           anchor='    @State private var tab: AppTab = .home'
           assert anchor in s
-          s=s.replace(anchor,'    @State private var tab: AppTab = ProcessInfo.processInfo.arguments.contains("--screen-search") ? .search : ProcessInfo.processInfo.arguments.contains("--screen-settings") ? .settings : ProcessInfo.processInfo.arguments.contains("--screen-library") ? .library : .home',1)
+          s=s.replace(anchor,'    @State private var tab: AppTab = ProcessInfo.processInfo.arguments.contains("--screen-catalog") ? .catalog : ProcessInfo.processInfo.arguments.contains("--screen-search") ? .search : ProcessInfo.processInfo.arguments.contains("--screen-settings") ? .settings : ProcessInfo.processInfo.arguments.contains("--screen-library") ? .library : .home',1)
           anchor='            if model.verified {'
           assert anchor in s
           s=s.replace(anchor,'            if ProcessInfo.processInfo.arguments.contains("--screen-detail"), let movie = model.results.first {\n                NavigationStack { DetailScreen(movie:movie) }\n            } else if model.verified {',1)
@@ -113,12 +127,12 @@ jobs:
           test -d "$APP"
           test -f "$APP/PreviewClip.mp4"
           xcrun simctl install "$DEVICE" "$APP"
-      - name: Capture five simulator screens
+      - name: Capture six simulator screens
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p docs/screenshots
-          for SCREEN in home search detail library settings; do
+          for SCREEN in home catalog search detail library settings; do
             xcrun simctl terminate "$DEVICE" com.libretv.ios.client || true
             xcrun simctl launch "$DEVICE" com.libretv.ios.client --ui-preview "--screen-$SCREEN"
             sleep 8
@@ -131,8 +145,8 @@ jobs:
           from pathlib import Path
           import hashlib
           files=list(Path("docs/screenshots").glob("*.png"))
-          assert len(files)==5
-          assert len({hashlib.sha256(p.read_bytes()).hexdigest() for p in files})==5, "Screenshots must be distinct"
+          assert len(files)==6
+          assert len({hashlib.sha256(p.read_bytes()).hexdigest() for p in files})==6, "Screenshots must be distinct"
           PY
       - uses: actions/upload-artifact@v6
         with:
@@ -167,7 +181,7 @@ jobs:
         run: |
           set -euo pipefail
           git restore App/APIClient.swift App/NativeClient.swift App/LibreTVApp.swift App/NativePlayer.swift project.yml
-          rm -f App/PreviewClip.mp4
+          rm -f App/PreviewClip.mp4 App/CatalogFixture.json
           mkdir -p docs/player
           cp playback-smoke/*.png docs/player/
           python3 - <<'PY'
@@ -177,7 +191,7 @@ jobs:
           start="<!-- native-ui-gallery:start -->"
           end="<!-- native-ui-gallery:end -->"
           gallery="""<!-- native-ui-gallery:start -->
-          ## 原生界面预览（1.0）
+          ## 原生界面预览（1.1）
 
           以下由 iPhone 模拟器运行 SwiftUI 客户端获取，使用独立示例数据；不是网页截图，也不包含任何账号、密码或私人服务器记录。海报为 Blender Foundation 开放电影素材。
 
@@ -185,9 +199,9 @@ jobs:
           | :---: | :---: | :---: |
           | <img src="docs/screenshots/home.png" width="230" alt="首页"> | <img src="docs/screenshots/search.png" width="230" alt="搜索"> | <img src="docs/screenshots/detail.png" width="230" alt="详情"> |
 
-          | 我的 | 设置 |
-          | :---: | :---: |
-          | <img src="docs/screenshots/library.png" width="230" alt="收藏与历史"> | <img src="docs/screenshots/settings.png" width="230" alt="设置与片源"> |
+          | 片库 | 我的 | 设置 |
+          | :---: | :---: | :---: |
+          | <img src="docs/screenshots/catalog.png" width="230" alt="全源片库"> | <img src="docs/screenshots/library.png" width="230" alt="收藏与历史"> | <img src="docs/screenshots/settings.png" width="230" alt="设置与片源"> |
 
           | 竖屏播放 | 横屏播放 | 退出横屏 |
           | :---: | :---: | :---: |

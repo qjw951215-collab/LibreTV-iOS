@@ -22,7 +22,7 @@ jobs:
           command -v xcodegen || brew install xcodegen
       - name: URL validation tests
         run: |
-          swiftc App/ServerAddress.swift App/Models.swift Tests/main.swift -o "$RUNNER_TEMP/url-tests"
+          swiftc App/ServerAddress.swift App/Models.swift App/CatalogPage.swift Tests/main.swift -o "$RUNNER_TEMP/url-tests"
           "$RUNNER_TEMP/url-tests"
       - name: Generate project
         run: |
@@ -83,3 +83,14 @@ jobs:
           test -n "$EXPECTED"
           test "$VERSION" = "$EXPECTED"
           gh release create "v${VERSION}" LibreTV.ipa SHA256SUMS.txt --target "$GITHUB_SHA" --title "LibreTV iOS v${VERSION}（未签名）" --notes-file docs/RELEASE_NOTES.md --latest
+
+          test "$(gh api "repos/$GH_REPO/git/ref/tags/v${VERSION}" --jq '.object.sha')" = "$GITHUB_SHA"
+          for attempt in 1 2 3; do
+            if gh release download "v${VERSION}" -p LibreTV.ipa -p SHA256SUMS.txt -D "$RUNNER_TEMP/check" --clobber &&
+               cmp SHA256SUMS.txt "$RUNNER_TEMP/check/SHA256SUMS.txt" &&
+               (cd "$RUNNER_TEMP/check" && sha256sum -c SHA256SUMS.txt); then
+              exit 0
+            fi
+            sleep 5
+          done
+          exit 1
