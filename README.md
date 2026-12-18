@@ -3,9 +3,9 @@
 独立 iPhone 客户端（非官方）。5.0 版使用 SwiftUI 原生首页、搜索、详情、收藏/观看记录、数据源管理及 AVKit 原生播放器，通过 LibreTV API 连接你自己的 HTTPS 服务；不内置影视源、账号、密码，服务端可以通过本仓库的部署配置单独托管。
 
 <!-- native-ui-gallery:start -->
-## 原生界面预览（2.0，5.0 截图生成中）
+## 原生界面预览（5.0）
 
-以下是 iPhone 模拟器实际运行 SwiftUI 客户端的截图，使用公开授权的示例影片和模拟配置，不包含私人账号或服务器记录。
+以下由 iPhone 模拟器运行 SwiftUI 客户端获取，使用独立示例数据；不是网页截图，也不包含任何账号、密码或私人服务器记录。海报为 Blender Foundation 开放电影素材。
 
 | 首页 | 搜索 | 影片详情 |
 | :---: | :---: | :---: |
@@ -15,8 +15,9 @@
 | :---: | :---: |
 | <img src="docs/screenshots/library.png" width="230" alt="收藏与历史"> | <img src="docs/screenshots/settings.png" width="230" alt="设置与片源"> |
 
-示例海报：© Blender Foundation / [Big Buck Bunny](https://commons.wikimedia.org/wiki/File:Big_buck_bunny_poster_big.jpg)、[Sintel](https://commons.wikimedia.org/wiki/File:Sintel_poster.jpg)、[Tears of Steel](https://commons.wikimedia.org/wiki/File:Tos-poster.png)，[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)。[模拟器截图构建记录](https://github.com/qjw951215-collab/LibreTV-iOS/actions/runs/50242214553)。
+示例海报：© Blender Foundation / [Big Buck Bunny](https://commons.wikimedia.org/wiki/File:Big_buck_bunny_poster_big.jpg)、[Sintel](https://commons.wikimedia.org/wiki/File:Sintel_poster.jpg)、[Tears of Steel](https://commons.wikimedia.org/wiki/File:Tos-poster.png)，[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)。截图仅展示客户端布局，不表示所有影片均有授权播放源。[当前模拟器截图记录](https://github.com/qjw951215-collab/LibreTV-iOS/actions/runs/50246747451)。
 <!-- native-ui-gallery:end -->
+
 
 ## v5.0 更新说明
 - 全新的深海暗色界面，首页轮播推荐、快捷搜索与继续观看；海报与片名分离，减少遮挡。
