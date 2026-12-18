@@ -2,6 +2,9 @@ name: Capture native iPhone UI
 on:
   workflow_call:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/ui-previews.yml']
 permissions:
   contents: write
 jobs:
@@ -24,7 +27,7 @@ jobs:
           assert anchor in s
           s=s.replace(anchor,'''        if path == "proxy", ProcessInfo.processInfo.arguments.contains("--ui-preview") {
                       let studio = query.first?.value?.contains("studio.json") == true
-                      let items = try JSONSerialization.jsonObject(with:Data(contentsOf:Bundle.main.url(forResource:"CatalogFixture",withExtension:"json")!)) as! [[String:Any]]
+                      let items = try JSONSerialization.jsonObject(with:Data(#"__CATALOG_JSON__"#.utf8)) as? [[String:Any]] ?? []
                       let list = studio ? Array(items.suffix(1)) : Array(items.prefix(2))
                       let payload = try JSONSerialization.data(withJSONObject:["page":1,"pagecount":"1","list":list] as [String:Any])
                       return try JSONDecoder().decode(T.self,from:payload)
@@ -48,9 +51,11 @@ jobs:
                           VODSource(key:"open",name:"公开授权影片",url:"https://example.com/api.php/provide/vod",isAdult:false,enabled:true),
                           VODSource(key:"studio",name:"开放动画",url:"https://example.com/studio.json",isAdult:false,enabled:true)
                       ]
-                      book = SourceBook()
-                      let demoID = book.add("https://example.com/sources.json")!
-                      book.sync(demoID,SubscriptionReply(name:"开放电影精选",sources:demoSources))
+                      var demoBook = SourceBook()
+                      if let demoID = demoBook.add("https://example.com/sources.json") {
+                          demoBook.sync(demoID,SubscriptionReply(name:"开放电影精选",sources:demoSources))
+                      }
+                      book = demoBook
                       recommendations = posters.enumerated().map { index, p in
                           Trending(id:String(index),title:p.0,cover:p.1,rating:nil)
                       }
@@ -71,7 +76,9 @@ jobs:
           import json,re
           films=re.findall(r'\("([^"]+)", "(https://[^"]+)", "(\d{4})"\)',fixture)
           assert len(films)==3
-          Path("App/CatalogFixture.json").write_text(json.dumps([dict(vod_id=i+1,vod_name=name,vod_pic=pic,vod_year=year,type_id=1 if i<2 else 2,type_name="动画片" if i<2 else "科幻片") for i,(name,pic,year) in enumerate(films)]))
+          payload = json.dumps([dict(vod_id=i+1,vod_name=name,vod_pic=pic,vod_year=year,type_id=1 if i<2 else 2,type_name="动画片" if i<2 else "科幻片") for i,(name,pic,year) in enumerate(films)], ensure_ascii=False)
+          api=Path("App/APIClient.swift")
+          api.write_text(api.read_text().replace("__CATALOG_JSON__",payload))
           p=Path("App/LibreTVApp.swift")
           s=p.read_text()
           anchor='    @State private var tab: AppTab = .home'
@@ -135,15 +142,39 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p docs/screenshots
+          rm -f docs/screenshots/*.png
+          mkdir -p screen-diagnostics
           for SCREEN in home catalog search detail library settings subscriptions category; do
-            xcrun simctl terminate "$DEVICE" com.libretv.ios.client || true
-            xcrun simctl launch "$DEVICE" com.libretv.ios.client --ui-preview "--screen-$SCREEN"
-            sleep 8
-            xcrun simctl io "$DEVICE" screenshot "docs/screenshots/$SCREEN.png"
-            test -s "docs/screenshots/$SCREEN.png"
+            echo "Capturing $SCREEN"
+            captured=0
+            for attempt in 1 2; do
+              xcrun simctl terminate "$DEVICE" com.libretv.ios.client 2>/dev/null || true
+              launch=$(xcrun simctl launch "$DEVICE" com.libretv.ios.client --ui-preview "--screen-$SCREEN")
+              echo "$launch"
+              pid=$(echo "$launch" | awk '/com.libretv.ios.client:/ {print $NF}')
+              sleep $((10 + attempt * 3))
+              xcrun simctl io "$DEVICE" screenshot "docs/screenshots/$SCREEN.png"
+              test -s "docs/screenshots/$SCREEN.png"
+              if [[ "$pid" =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null; then
+                if python3 - "$SCREEN" <<'PY'
+          from pathlib import Path
+          import hashlib,sys
+          p=Path("docs/screenshots")/(sys.argv[1]+".png")
+          digest=hashlib.sha256(p.read_bytes()).hexdigest()
+          duplicates=[q.name for q in p.parent.glob("*.png") if q!=p and hashlib.sha256(q.read_bytes()).hexdigest()==digest]
+          print(p.name, digest, "matches:", duplicates)
+          sys.exit(bool(duplicates))
+          PY
+                then captured=1; break; fi
+              else
+                echo "Application process ended unexpectedly on $SCREEN"
+              fi
+              xcrun simctl spawn "$DEVICE" log show --last 2m --predicate 'process == "LibreTV" OR eventMessage CONTAINS "com.libretv.ios.client"' > "screen-diagnostics/$SCREEN-$attempt.log" || true
+            done
+            test "$captured" = 1
             sips -g pixelWidth -g pixelHeight "docs/screenshots/$SCREEN.png"
           done
-          xcrun simctl terminate "$DEVICE" com.libretv.ios.client || true
+          xcrun simctl terminate "$DEVICE" com.libretv.ios.client 2>/dev/null || true
           python3 - <<'PY'
           from pathlib import Path
           import hashlib
@@ -152,10 +183,13 @@ jobs:
           assert len({hashlib.sha256(p.read_bytes()).hexdigest() for p in files})==8, "Screenshots must be distinct"
           PY
       - uses: actions/upload-artifact@v6
+        if: always()
         with:
           name: LibreTV-Native-UI
-          path: docs/screenshots/*.png
-          if-no-files-found: error
+          path: |
+            docs/screenshots/*.png
+            screen-diagnostics/*.log
+          if-no-files-found: warn
       - name: Verify a real video frame before, during, and after landscape
         shell: bash
         run: |
@@ -197,7 +231,7 @@ jobs:
           xcrun simctl terminate "$DEVICE" com.libretv.ios.client || true
           "$RUNNER_TEMP/frame-check/bin/python" .github/scripts/verify_playback.py playback-smoke
       - uses: actions/upload-artifact@v6
-        if: always()
+        if: always() && hashFiles('playback-smoke/*.png') != ''
         with:
           name: LibreTV-Playback-smoke
           path: playback-smoke/*.png
