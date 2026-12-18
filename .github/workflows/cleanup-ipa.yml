@@ -1,0 +1,48 @@
+name: Keep latest IPA only
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/cleanup-ipa.yml"
+  workflow_run:
+    workflows: ["Build LibreTV IPA"]
+    types: [completed]
+    branches: [main]
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: libretv-ipa-cleanup
+  cancel-in-progress: false
+jobs:
+  cleanup:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Retain current release downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Never prune anything until a current, published IPA exists.
+          KEEP=$(gh release view --json tagName -q .tagName)
+          [[ "$KEEP" =~ ^build-[0-9]+$ ]] || { echo "Unexpected latest tag: $KEEP"; exit 1; }
+          gh release view "$KEEP" --json assets --jq '.assets[].name' | grep -Fx LibreTV.ipa
+          echo "Keeping release $KEEP"
+          for tag in $(gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq '.[] | select(.tag_name | test("^build-[0-9]+$")) | .tag_name'); do
+            if [[ "$tag" == "$KEEP" ]]; then continue; fi
+            for asset in LibreTV.ipa SHA256SUMS.txt; do
+              if gh release view "$tag" --json assets --jq '.assets[].name' | grep -Fxq "$asset"; then
+                gh release delete-asset "$tag" "$asset" --yes
+              fi
+            done
+          done
+          # Old Release metadata and git tags remain. Only IPA-related downloads are removed.
+          # Preserve all non-IPA workflow artifacts (including UI screenshots).
+          KEEP_SHA=$(gh api "repos/$GH_REPO/git/ref/tags/$KEEP" --jq '.object.sha')
+          for id in $(gh api --paginate "repos/$GH_REPO/actions/artifacts?name=LibreTV-IPA&per_page=100" --jq ".artifacts[] | select(.name == \"LibreTV-IPA\" and .workflow_run.head_sha != \"$KEEP_SHA\") | .id"); do
+            gh api -X DELETE "repos/$GH_REPO/actions/artifacts/$id"
+          done
