@@ -19,9 +19,8 @@ Node.js 22 或以上：`node --test test.mjs`；运行 `node archive.mjs` 默认
 
 ## 免费 Render 部署
 同一个 GitHub 仓库，新建独立 Free web service 或使用已授权的同一免费云账户，以 Docker 运行，Root Directory 为 `server/archive`，Dockerfile 为该目录的 `Dockerfile`。健康检查路径 /healthz。原 LibreTV 服务不受改动，仍使用原密码。免费实例可能休眠；同一工作区的免费实例时间有共享限制。
-部署验证成功后使用实际 HTTPS 服务地址拼接 /api.php/provide/vod 添加点播 API，。
+部署验证成功后使用实际 HTTPS 服务地址拼接 /api.php/provide/vod 添加点播 API。
 
-## 已部署的服务
+## 部署状态
 
-- 点播 API URL：`https://libretv-ios-archive.onrender.com/api.php/provide/vod`
-- 2026-12-18 初次上线验收：健康检查、真实目录第一页/第二页、Sintel 搜索与详情、分类检索均通过，所选目录返回约 5,550 个候选记录。样片 MP4 的 Range 请求为 HTTP 206；不表示每条候选均有可播放文件或地区授权。
+独立 Archive 云服务已按仓库所有者要求停止并删除；原订阅 JSON 不再保留。此目录仅为未部署的实现与参考文档。
