@@ -6,6 +6,16 @@
       "name": "Blender 开放动画",
       "url": "https://raw.githubusercontent.com/qjw951215-collab/LibreTV-iOS/main/sources/open-vod.json",
       "isAdult": false
+    },
+    {
+      "name": "Sintel（辛特尔）",
+      "url": "https://raw.githubusercontent.com/qjw951215-collab/LibreTV-iOS/main/sources/sintel.json",
+      "isAdult": false
+    },
+    {
+      "name": "Tears of Steel（钢铁之泪）",
+      "url": "https://raw.githubusercontent.com/qjw951215-collab/LibreTV-iOS/main/sources/tears-of-steel.json",
+      "isAdult": false
     }
   ],
   "liveSources": []
