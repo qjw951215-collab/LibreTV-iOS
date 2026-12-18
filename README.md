@@ -4,6 +4,19 @@
 
 适用于 iOS / iPadOS 16 及以上的 SwiftUI 客户端。连接自己的 LibreTV HTTPS 服务即可浏览、搜索和播放已获授权的内容。
 
+## 📺 点播源订阅
+
+**Internet Archive 开放影视（经典电影、纪录片、动画）**  
+[复制／打开订阅 JSON](https://raw.githubusercontent.com/qjw951215-collab/LibreTV-iOS/main/sources/archive-sources.json) · [仓库内的订阅文件](sources/archive-sources.json) · [部署说明](server/archive/README.md)
+
+```text
+https://raw.githubusercontent.com/qjw951215-collab/LibreTV-iOS/main/sources/archive-sources.json
+```
+
+在 App 的「设置 → 订阅管理 → 添加订阅」粘贴链接并同步。2026-12-18 首次验收目录约 5,550 条候选记录，已验证搜索、分类、分页及开放授权样片地址。仅使用有权访问的内容，并非每条候选都保证可播；免费云服务可能休眠。
+
+**开放电影示例（3 部）**：[订阅 JSON](https://raw.githubusercontent.com/qjw951215-collab/LibreTV-iOS/main/sources/open-sources.json) · [仓库文件](sources/open-sources.json)
+
 ## 1.2.1 · 加载提速
 
 - 首次连接仍需要验证服务器登录。已启用片源的首页与分类片库按服务器、片源和分类隔离缓存第一页及分页游标；10 分钟内直接复用，过期缓存最多保留 7 天并后台刷新。
