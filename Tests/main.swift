@@ -19,3 +19,11 @@ let detailJSON = #"{"episodes":["https://example.com/media/index.m3u8"],"videoIn
 let detail = try JSONDecoder().decode(FilmDetail.self,from:Data(detailJSON.utf8))
 precondition(detail.episodes.count == 1)
 print("Native API model checks passed")
+
+let sampleEvent = #"{"type":"source","list":[{"vodId":"42","name":"Film","sourceKey":"one","sourceName":"Example"}],"ok":true}"#
+let streamed = try JSONDecoder().decode(SearchStreamReply.self,from:Data(sampleEvent.utf8))
+precondition(streamed.type == "source" && streamed.ok == true && streamed.list?.count == 1)
+let doneEvent = #"{"type":"done","list":[],"failures":[{"sourceKey":"one","error":"timeout"}]}"#
+let done = try JSONDecoder().decode(SearchStreamReply.self,from:Data(doneEvent.utf8))
+precondition(done.type == "done" && done.failures?.count == 1)
+print("Incremental search event checks passed")

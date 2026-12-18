@@ -46,6 +46,7 @@ struct FilmInfo: Codable {
 struct FilmDetail: Codable { let episodes: [String]; let videoInfo: FilmInfo }
 struct SearchFailure: Codable { let sourceKey: String; let error: String }
 struct SearchReply: Codable { let list: [Movie]; let failures: [SearchFailure] }
+struct SearchStreamReply: Decodable { let type:String; let list:[Movie]?; let failures:[SearchFailure]?; let ok:Bool? }
 struct Trending: Codable, Identifiable { let id: String; let title: String; let cover: String; let rating: String? }
 struct TrendingReply: Codable { let items: [Trending] }
 struct StatusReply: Codable { let passwordRequired: Bool; let verified: Bool; let version: String; let defaultSources: [VODSource]? }

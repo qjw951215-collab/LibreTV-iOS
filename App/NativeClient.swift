@@ -44,6 +44,30 @@ struct APIClient {
         do { return try JSONDecoder().decode(T.self, from: data) }
         catch { throw ClientError.message("服务器响应格式异常，请稍后重试") }
     }
+    @MainActor
+    func streamSearch(_ body:Data,onEvent:@MainActor (SearchStreamReply)->Void) async throws {
+        guard let url=url("search",query:[.init(name:"stream",value:"1")]) else { throw ClientError.message("服务器地址无效") }
+        var req=URLRequest(url:url)
+        req.httpMethod="POST"
+        req.httpBody=body
+        req.setValue("application/json",forHTTPHeaderField:"Content-Type")
+        req.setValue("application/x-ndjson, application/json",forHTTPHeaderField:"Accept")
+        let (bytes,response)=try await Self.session.bytes(for:req)
+        guard let http=response as? HTTPURLResponse else { throw ClientError.message("服务器响应无效") }
+        if http.statusCode==401 { throw ClientError.unauthorized }
+        guard (200..<300).contains(http.statusCode) else { throw ClientError.message("搜索服务暂不可用") }
+        var gotFinal=false
+        for try await line in bytes.lines {
+            try Task.checkCancellation()
+            guard !line.isEmpty,let data=line.data(using:.utf8) else { continue }
+            if let value=try? JSONDecoder().decode(SearchStreamReply.self,from:data) {
+                onEvent(value); if value.type=="done" { gotFinal=true;break }
+            } else if let value=try? JSONDecoder().decode(SearchReply.self,from:data) {
+                onEvent(SearchStreamReply(type:"done",list:value.list,failures:value.failures,ok:nil));gotFinal=true;break
+            }
+        }
+        if !gotFinal { throw ClientError.message("搜索连接中断，请稍后重试") }
+    }
     func imageURL(_ text: String?) -> URL? {
         guard let text = text, !text.isEmpty, let link = URL(string:text),
               let scheme = link.scheme?.lowercased(), ["http","https"].contains(scheme) else { return nil }
@@ -198,23 +222,44 @@ struct APIClient {
         keyword = query
         guard !query.isEmpty, let api = client else { return }
         searchTask?.cancel()
-        results = []; searchError = nil; failures = 0; searched = true
-        let active = Array(activeSources.prefix(50))
-        guard !active.isEmpty else { searchBusy = false; searchError = "请先在设置中添加点播源"; return }
-        searchBusy = true
-        searchTask = Task {
+        results=[];searchError=nil;failures=0;searched=true
+        let active=Array(activeSources.prefix(50))
+        guard !active.isEmpty else { searchBusy=false;searchError="请先在设置中添加点播源";return }
+        searchBusy=true
+        searchTask=Task {
+            var seen=Set<String>()
             do {
-                let data = try JSONEncoder().encode(SearchBody(wd:query,sources:active))
-                let reply = try await api.request(SearchReply.self,"search",method:"POST",body:data)
-                guard !Task.isCancelled else { return }
-                results = reply.list.filter{$0.isAdult != true}
-                failures = reply.failures.count
+                let data=try JSONEncoder().encode(SearchBody(wd:query,sources:active))
+                try await api.streamSearch(data) { event in
+                    guard !Task.isCancelled else { return }
+                    if event.type=="done" {
+                        results=(event.list ?? []).filter{$0.isAdult != true}
+                        failures=event.failures?.count ?? 0
+                    } else if event.type=="source" {
+                        let new=(event.list ?? []).filter{$0.isAdult != true && seen.insert($0.id).inserted}
+                        results.append(contentsOf:new)
+                        if event.ok == false { failures += 1 }
+                    }
+                }
             } catch {
                 guard !Task.isCancelled else { return }
-                searchError = error.localizedDescription
-                if let e = error as? ClientError, case .unauthorized = e { verified = false }
+                if let e=error as? ClientError,case .unauthorized=e { verified=false }
+                else if results.isEmpty {
+                    // Older servers or gateways may buffer/interrupt NDJSON.
+                    // Fall back once, only if no useful result was received.
+                    do {
+                        let data=try JSONEncoder().encode(SearchBody(wd:query,sources:active))
+                        let reply=try await api.request(SearchReply.self,"search",method:"POST",body:data)
+                        guard !Task.isCancelled else { return }
+                        results=reply.list.filter{$0.isAdult != true}; failures=reply.failures.count
+                    } catch {
+                        guard !Task.isCancelled else { return }
+                        if let e=error as? ClientError,case .unauthorized=e { verified=false }
+                        else { searchError="搜索暂时不可用，请稍后重试" }
+                    }
+                } else { failures=max(failures,1) }
             }
-            if !Task.isCancelled { searchBusy = false }
+            if !Task.isCancelled { searchBusy=false }
         }
     }
     func detail(_ movie: Movie) async throws -> FilmDetail {

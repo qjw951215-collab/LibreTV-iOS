@@ -69,6 +69,27 @@ jobs:
                   }
           '''+anchor,1)
           p.write_text(s)
+          # Temporary simulator-only local playback fixture.
+          root = Path("App/LibreTVApp.swift")
+          s = root.read_text()
+          anchor = '            if ProcessInfo.processInfo.arguments.contains("--screen-detail"), let movie = model.results.first {'
+          assert anchor in s
+          s = s.replace(anchor, '            if ProcessInfo.processInfo.arguments.contains("--screen-player"), let url=Bundle.main.url(forResource:"PreviewClip",withExtension:"mp4") {\n                PlayerScreen(playback:Playback(url:url,alternate:nil,title:"原生播放器测试",cookies:[]))\n            } else if ProcessInfo.processInfo.arguments.contains("--screen-detail"), let movie = model.results.first {', 1)
+          root.write_text(s)
+          player = Path("App/NativePlayer.swift")
+          s = player.read_text()
+          anchor = '.onAppear { session.start(); scheduleHide() }'
+          assert anchor in s
+          s = s.replace(anchor, '.onAppear { session.start(); scheduleHide(); if ProcessInfo.processInfo.arguments.contains("--screen-player") { Task { try? await Task.sleep(nanoseconds:8_000_000_000); rotate(true); try? await Task.sleep(nanoseconds:9_000_000_000); rotate(false) } } }',1)
+          player.write_text(s)
+          import shutil
+          shutil.copyfile("Tests/fixtures/playback-bars.mp4","App/PreviewClip.mp4")
+          project=Path("project.yml")
+          s=project.read_text()
+          anchor="      - path: App\n"
+          assert anchor in s
+          s=s.replace(anchor,"      - path: App\n        excludes: [PreviewClip.mp4]\n      - path: App/PreviewClip.mp4\n        buildPhase: resources\n",1)
+          project.write_text(s)
           PY
       - name: Generate and build simulator app
         shell: bash
@@ -86,6 +107,7 @@ jobs:
           xcodebuild -project LibreTV.xcodeproj -scheme LibreTV -configuration Debug -destination "id=$DEVICE" -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
           APP=build/Build/Products/Debug-iphonesimulator/LibreTV.app
           test -d "$APP"
+          test -f "$APP/PreviewClip.mp4"
           xcrun simctl install "$DEVICE" "$APP"
       - name: Capture five simulator screens
         shell: bash
@@ -113,11 +135,60 @@ jobs:
           name: LibreTV-Native-UI
           path: docs/screenshots/*.png
           if-no-files-found: error
+      - name: Verify a real video frame before, during, and after landscape
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p playback-smoke
+          xcrun simctl terminate "$DEVICE" com.libretv.ios.client || true
+          xcrun simctl launch "$DEVICE" com.libretv.ios.client --ui-preview --screen-player
+          sleep 5
+          xcrun simctl io "$DEVICE" screenshot playback-smoke/portrait.png
+          sleep 8
+          xcrun simctl io "$DEVICE" screenshot playback-smoke/landscape.png
+          sleep 9
+          xcrun simctl io "$DEVICE" screenshot playback-smoke/returned.png
+          xcrun simctl terminate "$DEVICE" com.libretv.ios.client || true
+          cat > /tmp/check-frame.swift <<'SWIFT'
+          import Foundation
+          import CoreGraphics
+          import ImageIO
+          let files = Array(CommandLine.arguments.dropFirst())
+          for file in files {
+              let url = URL(fileURLWithPath:file)
+              guard let src=CGImageSourceCreateWithURL(url as CFURL,nil),
+                    let image=CGImageSourceCreateImageAtIndex(src,0,nil) else { fatalError("Missing screenshot") }
+              let width=image.width, height=image.height
+              if file.contains("landscape") { precondition(width>height,"Landscape rotation not applied") }
+              else { precondition(height>width,"Portrait rotation not applied") }
+              let side=64
+              var pixels=[UInt8](repeating:0,count:side*side*4)
+              let colored = pixels.withUnsafeMutableBytes { (buffer:UnsafeMutableRawBufferPointer) -> Int in
+                  guard let context=CGContext(data:buffer.baseAddress,width:side,height:side,bitsPerComponent:8,bytesPerRow:side*4,space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.premultipliedLast.rawValue) else { fatalError("Cannot sample image") }
+                  context.draw(image,in:CGRect(x:0,y:0,width:CGFloat(side),height:CGFloat(side)))
+                  var count=0
+                  for i in stride(from:0,to:buffer.count,by:4) {
+                      let values=[Int(buffer[i]),Int(buffer[i+1]),Int(buffer[i+2])]
+                      if let high=values.max(),let low=values.min(),high>100,high-low>65 { count+=1 }
+                  }
+                  return count
+              }
+              precondition(colored>side*side/15,"Expected colored test video; frame looks black")
+              print("\(file) \(width)x\(height): \(colored) colored samples")
+          }
+          SWIFT
+          swift /tmp/check-frame.swift playback-smoke/portrait.png playback-smoke/landscape.png playback-smoke/returned.png
+      - uses: actions/upload-artifact@v6
+        with:
+          name: LibreTV-Playback-smoke
+          path: playback-smoke/*.png
+          if-no-files-found: error
       - name: Publish screen gallery
         shell: bash
         run: |
           set -euo pipefail
-          git restore App/NativeClient.swift App/LibreTVApp.swift
+          git restore App/NativeClient.swift App/LibreTVApp.swift App/NativePlayer.swift project.yml
+          rm -f App/PreviewClip.mp4
           python3 - <<'PY'
           from pathlib import Path
           p=Path("README.md")
@@ -125,7 +196,7 @@ jobs:
           start="<!-- native-ui-gallery:start -->"
           end="<!-- native-ui-gallery:end -->"
           gallery="""<!-- native-ui-gallery:start -->
-          ## 原生界面预览（5.0）
+          ## 原生界面预览（5.0.1）
 
           以下由 iPhone 模拟器运行 SwiftUI 客户端获取，使用独立示例数据；不是网页截图，也不包含任何账号、密码或私人服务器记录。海报为 Blender Foundation 开放电影素材。
 

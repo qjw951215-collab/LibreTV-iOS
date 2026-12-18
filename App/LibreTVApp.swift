@@ -123,7 +123,7 @@ struct Poster: View {
             GeometryReader { geo in
                 ZStack(alignment:.topTrailing) {
                     RoundedRectangle(cornerRadius:12).fill(cardBackground)
-                    AsyncImage(url:url) { phase in
+                    CachedRemoteImage(url:url) { phase in
                         switch phase {
                         case .success(let image):
                             image.resizable().scaledToFill().frame(width:geo.size.width,height:geo.size.height).clipped()
@@ -256,7 +256,7 @@ private struct HeroCard: View {
         GeometryReader { geo in
             ZStack(alignment:.bottomLeading) {
                 cardBackground
-                AsyncImage(url:url) { phase in
+                CachedRemoteImage(url:url) { phase in
                     if let image=phase.image {
                         image.resizable().scaledToFill().frame(width:geo.size.width,height:geo.size.height).clipped()
                     } else {
@@ -419,54 +419,6 @@ struct DetailScreen: View {
         playback=Playback(url:direct,alternate:proxy == direct ? nil:proxy,title:movie.name,cookies:cookies)
     }
 }
-struct PlayerContainer: UIViewControllerRepresentable {
-    let player:AVPlayer
-    func makeUIViewController(context:Context)->AVPlayerViewController {
-        let vc=AVPlayerViewController(); vc.player=player
-        vc.allowsPictureInPicturePlayback=true; vc.showsPlaybackControls=true
-        return vc
-    }
-    func updateUIViewController(_ vc:AVPlayerViewController,context:Context) { vc.player=player }
-}
-struct PlayerScreen: View {
-    @Environment(\.dismiss) private var dismiss
-    let playback:Playback
-    @State private var player=AVPlayer()
-    @State private var usingProxy=false
-    @State private var errorText:String?
-    @State private var observer:NSKeyValueObservation?
-    var body: some View {
-        VStack(spacing:0) {
-            HStack {
-                Button { dismiss() } label:{ Image(systemName:"xmark").padding(10) }
-                Text(playback.title).font(.headline).lineLimit(1)
-                Spacer()
-                if playback.alternate != nil { Button(usingProxy ? "直连":"备用线路") { usingProxy.toggle(); start() }.font(.subheadline) }
-            }.padding(.horizontal,12)
-            PlayerContainer(player:player)
-            if let errorText=errorText {
-                VStack(spacing:10) {
-                    Text(errorText).foregroundStyle(.orange).font(.footnote)
-                    Button("重新播放") { start() }
-                }.padding()
-            }
-        }.background(Color.black).onAppear { start() }.onDisappear { player.pause(); observer=nil; player.replaceCurrentItem(with:nil) }
-    }
-    func start() {
-        errorText=nil
-        let url=(usingProxy ? playback.alternate : nil) ?? playback.url
-        let validCookies=playback.cookies.filter{ $0.domain.trimmingCharacters(in:CharacterSet(charactersIn:".")).lowercased()==url.host?.lowercased() }
-        let asset=AVURLAsset(url:url,options:[AVURLAssetHTTPCookiesKey:validCookies])
-        let item=AVPlayerItem(asset:asset)
-        observer=item.observe(\.status,options:[.new,.initial]) { observed,_ in
-            if observed.status == .failed {
-                let message=observed.error?.localizedDescription ?? "播放失败，可尝试备用线路"
-                DispatchQueue.main.async { errorText=message }
-            }
-        }
-        player.replaceCurrentItem(with:item); player.play()
-    }
-}
 struct SettingsScreen: View {
     @EnvironmentObject var model: AppModel
     @State private var showSource=false
@@ -508,7 +460,7 @@ struct SettingsScreen: View {
                 Button("导入公开授权测试片源") { Task { await model.importSubscription("https://raw.githubusercontent.com/qjw951215-collab/LibreTV-iOS/main/sources/open-sources.json") } }
                 Button("迁移旧版点播源") { if let server=model.server { Task { await model.migrate(server:server) } } }
             }
-            Section("关于") { LabeledContent("版本",value:"5.0 原生版"); Text("SwiftUI + AVKit 原生客户端 · LibreTV 独立非官方客户端").foregroundStyle(.secondary).font(.footnote) }
+            Section("关于") { LabeledContent("版本",value:"5.0.1 原生版"); Text("SwiftUI + AVKit 原生客户端 · LibreTV 独立非官方客户端").foregroundStyle(.secondary).font(.footnote) }
         }.scrollContentBackground(.hidden).background(screenBackground).navigationTitle("设置")
             .sheet(isPresented:$showSource) { AddSourceScreen() }
             .alert("更换服务器",isPresented:$showServer) {
