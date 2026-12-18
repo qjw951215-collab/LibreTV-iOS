@@ -22,7 +22,7 @@ jobs:
           command -v xcodegen || brew install xcodegen
       - name: URL validation tests
         run: |
-          swiftc App/ServerAddress.swift App/Models.swift App/CatalogPage.swift App/SourceBook.swift Tests/main.swift -o "$RUNNER_TEMP/url-tests"
+          swiftc App/ServerAddress.swift App/Models.swift App/CatalogPage.swift App/CatalogDiskCache.swift App/SourceBook.swift Tests/main.swift -o "$RUNNER_TEMP/url-tests"
           "$RUNNER_TEMP/url-tests"
       - name: Generate project
         run: |

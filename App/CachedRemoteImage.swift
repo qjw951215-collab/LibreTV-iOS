@@ -7,7 +7,11 @@ import ImageIO
     private let cache=NSCache<NSURL,UIImage>()
     private var pending:[URL:Task<UIImage?,Never>]=[:]
     private static let anonymousSession: URLSession = {
-        let config=URLSessionConfiguration.ephemeral
+        let config=URLSessionConfiguration.default
+        // Honor origin cache directives and keep poster bytes in a bounded disk cache.
+        // This session must never carry the LibreTV login cookies or credentials.
+        config.urlCache=URLCache(memoryCapacity:8*1024*1024,diskCapacity:96*1024*1024,diskPath:"LibreTV-Posters")
+        config.requestCachePolicy = .useProtocolCachePolicy
         config.httpShouldSetCookies=false
         config.httpCookieStorage=nil
         config.urlCredentialStorage=nil

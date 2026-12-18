@@ -67,7 +67,7 @@ struct CatalogPage: Decodable {
     }
 }
 
-struct CatalogCursor {
+struct CatalogCursor: Codable {
     var next = 1
     var finished = false
     var categories = [String:String]()
@@ -98,3 +98,4 @@ struct CatalogCursor {
         return movies
     }
 }
+

@@ -41,9 +41,11 @@ private enum Response {
     @Published var more = false
     @Published var types = [String:String]()
     @Published var genres = [String:[String:String]]()
+    @Published var cachedSources = Set<String>()
     private var cursors = [String:CatalogCursor]()
     private var current: Batch?
     private var pending = Set<String>()
+    private var replaceInitial = Set<String>()
     private var token = UUID()
 
     func load(_ batch:Batch) async {
@@ -51,25 +53,51 @@ private enum Response {
         let run = UUID()
         token = run
         if current != batch {
-            if batch.round == 0 || current?.sources != batch.sources || current?.api != batch.api ||
-                current?.genre != batch.genre || current?.typeIDs != batch.typeIDs || current?.category != batch.category || current?.selected != batch.selected {
-                if current?.selected != batch.selected || current?.sources != batch.sources || current?.api != batch.api {
-                    types = [:]
-                }
+            let reset = batch.round == 0 || current?.sources != batch.sources || current?.api != batch.api ||
+                current?.genre != batch.genre || current?.typeIDs != batch.typeIDs || current?.category != batch.category || current?.selected != batch.selected
+            if reset {
+                let keepTypes = current?.selected == batch.selected && current?.sources == batch.sources && current?.api == batch.api
+                current = nil
+                pending = []
+                if !keepTypes { types = [:] }
                 genres = [:]
                 more = false
                 movies = []
                 cursors = [:]
                 errors = [:]
+                cachedSources = []
+                replaceInitial = Set(batch.targets.map(\.id))
+                completed = 0
+                busy = !batch.targets.isEmpty
+                if let api = batch.api {
+                    for source in batch.targets {
+                        let key = cacheKey(api, source, batch)
+                        guard let snapshot = await CatalogDiskCache.shared.read(key) else { continue }
+                        guard !Task.isCancelled, token == run else { return }
+                        let id = source.id
+                        cachedSources.insert(id)
+                        install(snapshot.movies, cursor: snapshot.cursor, source: source, batch: batch)
+                        if batch.refresh == 0 && snapshot.fresh {
+                            cursors[id] = snapshot.cursor
+                            replaceInitial.remove(id)
+                        }
+                    }
+                }
+                guard !Task.isCancelled, token == run else { return }
             }
             current = batch
             pending = Set(batch.targets.filter {
-                batch.retry ? errors[$0.id] != nil : errors[$0.id] == nil && cursors[$0.id]?.finished != true
+                if batch.retry { return errors[$0.id] != nil }
+                if reset { return replaceInitial.contains($0.id) }
+                return errors[$0.id] == nil && cursors[$0.id]?.finished != true
             }.map(\.id))
-            completed = 0
+            completed = reset ? batch.targets.count - pending.count : 0
         }
         let jobs = batch.targets.filter { pending.contains($0.id) }
-        guard !jobs.isEmpty else { busy = false; return }
+        guard !jobs.isEmpty else {
+            more = cursors.contains { !$0.value.finished && errors[$0.key] == nil }
+            busy = false; return
+        }
         busy = true
         defer { if token == run { busy = false } }
         await withTaskGroup(of:(VODSource,Response).self) { group in
@@ -98,26 +126,50 @@ private enum Response {
                         defer { cursors[id] = cursor }
                         let items = try cursor.consume(data,source:source,category:batch.typeIDs[id] ?? batch.category)
                         cursor.action = mode
-                        if !batch.selected.isEmpty {
-                            types.merge(cursor.categories.filter { CatalogPage.allowed($0.value) }) { _, new in new }
-                        }
                         errors[id] = nil
-                        if batch.genre == nil && batch.selected.isEmpty {
-                            var updated = genres
-                            for (key,name) in cursor.categories where CatalogPage.allowed(name) {
-                                updated[name,default:[:]][id] = key
+                        if replaceInitial.remove(id) != nil {
+                            movies.removeAll { $0.sourceUrl == source.url }
+                            cachedSources.remove(id)
+                            // Remove this source from obsolete category mappings.
+                            for name in Array(genres.keys) {
+                                genres[name]?[id] = nil
+                                if genres[name]?.isEmpty == true { genres[name] = nil }
                             }
-                            genres = updated
                         }
-                        if let genre = batch.genre, batch.typeIDs[id] == nil {
-                            movies.append(contentsOf:items.filter { $0.typeName == genre })
-                        } else { movies.append(contentsOf:items) }
+                        install(items, cursor: cursor, source: source, batch: batch)
+                        if data.page == 1 || (data.page == nil && cursor.next == 2), let api = batch.api {
+                            let key = cacheKey(api, source, batch)
+                            let snapshot = CatalogSnapshot(saved: Date(), movies: items, cursor: cursor)
+                            Task { await CatalogDiskCache.shared.write(snapshot, key: key) }
+                        }
                     } catch { errors[id] = "返回页码异常" }
                 }
             }
         }
         if token == run {
             more = cursors.contains { !$0.value.finished && errors[$0.key] == nil }
+        }
+    }
+
+    private func cacheKey(_ api: URL, _ source: VODSource, _ batch: Batch) -> String {
+        CatalogDiskCache.key(server: api, source: source, category: batch.typeIDs[source.id] ?? batch.category, genre: batch.genre)
+    }
+
+    private func install(_ items: [Movie], cursor: CatalogCursor, source: VODSource, batch: Batch) {
+        if !batch.selected.isEmpty {
+            types.merge(cursor.categories.filter { CatalogPage.allowed($0.value) }) { _, new in new }
+        }
+        if batch.genre == nil && batch.selected.isEmpty {
+            var updated = genres
+            for (key, name) in cursor.categories where CatalogPage.allowed(name) {
+                updated[name, default: [:]][source.id] = key
+            }
+            genres = updated
+        }
+        if let genre = batch.genre, batch.typeIDs[source.id] == nil {
+            movies.append(contentsOf: items.filter { $0.typeName == genre })
+        } else {
+            movies.append(contentsOf: items)
         }
     }
 }
@@ -166,7 +218,10 @@ struct CatalogScreen: View {
                 } else {
                     HStack {
                         if shelf.busy { ProgressView().controlSize(.small) }
-                        Text("已加载 \(shelf.movies.count) 部 · 本轮已响应 \(shelf.completed) 个源")
+                        Text("已加载 \(shelf.movies.count) 部 · 本轮已就绪 \(shelf.completed) 个源")
+                        if !shelf.cachedSources.isEmpty {
+                            Text("缓存 \(shelf.cachedSources.count) 源")
+                        }
                         Spacer()
                         Button("刷新") { reset(); refresh += 1 }
                     }.font(.caption).foregroundStyle(.secondary)
@@ -311,6 +366,9 @@ struct MediaHome: View {
             HStack {
                 Text("我的媒体").font(.title3.bold())
                 if shelf.busy { ProgressView().controlSize(.small) }
+                if !shelf.cachedSources.isEmpty {
+                    Text("已缓存").font(.caption2).foregroundStyle(.secondary)
+                }
                 Spacer()
                 Button("全部片源",action:openCatalog).font(.subheadline)
             }
@@ -335,3 +393,4 @@ struct MediaHome: View {
 
     }
 }
+

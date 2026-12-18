@@ -157,6 +157,8 @@ struct Poster: View {
 
 struct HomeScreen: View {
     @EnvironmentObject var model: AppModel
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var lastRefresh = Date()
     let onCatalog: () -> Void
     let onSearch: (String)->Void
     @State private var revision = 0
@@ -223,8 +225,16 @@ struct HomeScreen: View {
                 }
             }.padding(17)
         }.refreshable {
+            lastRefresh = Date()
             revision += 1
             model.loadTrending(model.category,force:true)
+        }
+        .onChange(of: scenePhase) { phase in
+            if phase == .active && Date().timeIntervalSince(lastRefresh) >= 10*60 {
+                lastRefresh = Date()
+                revision += 1
+                model.loadTrending(model.category)
+            }
         }
             .toolbar(.hidden,for:.navigationBar)
             .background {
@@ -524,3 +534,4 @@ struct AddSourceScreen: View {
         }
     }
 }
+
