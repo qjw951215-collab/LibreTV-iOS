@@ -1,0 +1,30 @@
+{
+  "code": 1,
+  "msg": "数据列表",
+  "page": 1,
+  "pagecount": 1,
+  "limit": 20,
+  "total": 1,
+  "list": [
+    {
+      "vod_id": 1,
+      "vod_name": "Sintel（辛特尔）",
+      "type_id": 1,
+      "type_name": "开放授权奇幻动画",
+      "vod_pic": "",
+      "vod_year": "2010",
+      "vod_area": "荷兰",
+      "vod_lang": "英语",
+      "vod_remarks": "CC BY 3.0 · HLS",
+      "vod_content": "© Blender Foundation, CC BY 3.0。授权说明：https://durian.blender.org/about/。公开 HLS 演示流；不保证所有客户端播放兼容。",
+      "vod_play_from": "hls",
+      "vod_play_url": "播放$https://storage.googleapis.com/shaka-demo-assets/sintel-fmp4-aes/master.m3u8"
+    }
+  ],
+  "class": [
+    {
+      "type_id": 1,
+      "type_name": "开放授权奇幻动画"
+    }
+  ]
+}
