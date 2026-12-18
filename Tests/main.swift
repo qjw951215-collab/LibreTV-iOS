@@ -27,3 +27,16 @@ let doneEvent = #"{"type":"done","list":[],"failures":[{"sourceKey":"one","error
 let done = try JSONDecoder().decode(SearchStreamReply.self,from:Data(doneEvent.utf8))
 precondition(done.type == "done" && done.failures?.count == 1)
 print("Incremental search event checks passed")
+
+
+let existingMovie=reply.list[0]
+let oldData=try JSONSerialization.data(withJSONObject:["movie":try JSONSerialization.jsonObject(with:JSONEncoder().encode(existingMovie)),"episode":0])
+let oldWatch=try JSONDecoder().decode(WatchRecord.self,from:oldData)
+precondition(oldWatch.resumeTime==0 && oldWatch.progress==0)
+let saved=WatchRecord(movie:existingMovie,episode:0,position:30,duration:100)
+precondition(saved.resumeTime==30 && abs(saved.progress-0.3)<0.001)
+let completed=WatchRecord(movie:existingMovie,episode:0,position:98,duration:100)
+precondition(completed.resumeTime==0 && abs(completed.progress-0.98)<0.001)
+let restored=try JSONDecoder().decode(WatchRecord.self,from:JSONEncoder().encode(saved))
+precondition(restored.resumeTime==30 && restored.id==existingMovie.id)
+print("Watch history compatibility and resume checks passed")

@@ -1,83 +1,6 @@
 import Foundation
 import SwiftUI
 
-enum ClientError: LocalizedError {
-    case message(String)
-    case unauthorized
-    var errorDescription: String? {
-        switch self { case .message(let text): return text; case .unauthorized: return "请先登录服务器" }
-    }
-}
-struct APIClient {
-    let server: URL
-    private static let session: URLSession = {
-        let config = URLSessionConfiguration.default
-        config.timeoutIntervalForRequest = 35
-        config.timeoutIntervalForResource = 60
-        config.httpCookieStorage = .shared
-        config.httpShouldSetCookies = true
-        return URLSession(configuration: config)
-    }()
-    func url(_ path: String, query: [URLQueryItem] = []) -> URL? {
-        let endpoint = server.appendingPathComponent("api").appendingPathComponent(path)
-        var components = URLComponents(url: endpoint, resolvingAgainstBaseURL: false)
-        if !query.isEmpty { components?.queryItems = query }
-        return components?.url
-    }
-    func request<T: Decodable>(_ type: T.Type, _ path: String, method: String = "GET",
-                               query: [URLQueryItem] = [], body: Data? = nil) async throws -> T {
-        guard let url = url(path, query: query) else { throw ClientError.message("服务器地址无效") }
-        var req = URLRequest(url: url)
-        req.httpMethod = method
-        req.setValue("application/json", forHTTPHeaderField: "Accept")
-        if let body = body {
-            req.httpBody = body
-            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        }
-        let (data, response) = try await Self.session.data(for: req)
-        guard let http = response as? HTTPURLResponse else { throw ClientError.message("无效的服务器响应") }
-        if !(200..<300).contains(http.statusCode) {
-            let message = (try? JSONDecoder().decode(ErrorReply.self, from: data))?.error
-            if http.statusCode == 401 && path != "auth" { throw ClientError.unauthorized }
-            throw ClientError.message(message ?? "服务器返回 HTTP \(http.statusCode)")
-        }
-        do { return try JSONDecoder().decode(T.self, from: data) }
-        catch { throw ClientError.message("服务器响应格式异常，请稍后重试") }
-    }
-    @MainActor
-    func streamSearch(_ body:Data,onEvent:@MainActor (SearchStreamReply)->Void) async throws {
-        guard let url=url("search",query:[.init(name:"stream",value:"1")]) else { throw ClientError.message("服务器地址无效") }
-        var req=URLRequest(url:url)
-        req.httpMethod="POST"
-        req.httpBody=body
-        req.setValue("application/json",forHTTPHeaderField:"Content-Type")
-        req.setValue("application/x-ndjson, application/json",forHTTPHeaderField:"Accept")
-        let (bytes,response)=try await Self.session.bytes(for:req)
-        guard let http=response as? HTTPURLResponse else { throw ClientError.message("服务器响应无效") }
-        if http.statusCode==401 { throw ClientError.unauthorized }
-        guard (200..<300).contains(http.statusCode) else { throw ClientError.message("搜索服务暂不可用") }
-        var gotFinal=false
-        for try await line in bytes.lines {
-            try Task.checkCancellation()
-            guard !line.isEmpty,let data=line.data(using:.utf8) else { continue }
-            if let value=try? JSONDecoder().decode(SearchStreamReply.self,from:data) {
-                onEvent(value); if value.type=="done" { gotFinal=true;break }
-            } else if let value=try? JSONDecoder().decode(SearchReply.self,from:data) {
-                onEvent(SearchStreamReply(type:"done",list:value.list,failures:value.failures,ok:nil));gotFinal=true;break
-            }
-        }
-        if !gotFinal { throw ClientError.message("搜索连接中断，请稍后重试") }
-    }
-    func imageURL(_ text: String?) -> URL? {
-        guard let text = text, !text.isEmpty, let link = URL(string:text),
-              let scheme = link.scheme?.lowercased(), ["http","https"].contains(scheme) else { return nil }
-        return url("proxy", query: [.init(name:"url", value:text)])
-    }
-    func playURL(_ text: String, proxy: Bool) -> URL? {
-        guard let link = URL(string:text), let scheme = link.scheme?.lowercased(), ["http","https"].contains(scheme) else { return nil }
-        return proxy || scheme == "http" ? url("proxy", query:[.init(name:"url",value:text)]) : link
-    }
-}
 @MainActor final class AppModel: ObservableObject {
     @Published var address: String
     @Published var verified = false
@@ -92,6 +15,9 @@ struct APIClient {
     @Published var trendingBusy = false
     @Published var trendingError: String?
     @Published var keyword = ""
+    @Published var recentSearches: [String] = [] { didSet { save(recentSearches,key:"native.recentSearches") } }
+    private var recommendationCache: [HotCategory:(Date,[Trending])] = [:]
+    private var detailCache: [String:(Date,FilmDetail)] = [:]
     @Published var results: [Movie] = []
     @Published var failures = 0
     @Published var searchBusy = false
@@ -101,6 +27,7 @@ struct APIClient {
     private var trendTask: Task<Void,Never>?
     private var legacy: LegacyImporter?
     private let defaults = UserDefaults.standard
+    private let persistence = MediaPersistence()
     var server: URL? { ServerAddress.parse(address) }
     var client: APIClient? { server.map { APIClient(server:$0) } }
     var activeSources: [VODSource] { sources.filter { $0.active } }
@@ -110,14 +37,10 @@ struct APIClient {
         subscriptions = read([String].self,key:"native.subscriptions") ?? []
         favorites = read([Movie].self,key:"native.favorites") ?? []
         history = read([WatchRecord].self,key:"native.history") ?? []
+        recentSearches = read([String].self,key:"native.recentSearches") ?? []
     }
-    private func save<T: Encodable>(_ value: T,key: String) {
-        if let data = try? JSONEncoder().encode(value) { defaults.set(data,forKey:key) }
-    }
-    private func read<T: Decodable>(_ type: T.Type,key: String) -> T? {
-        guard let data = defaults.data(forKey:key) else { return nil }
-        return try? JSONDecoder().decode(type,from:data)
-    }
+    private func save<T:Encodable>(_ value:T,key:String) { persistence.save(value,key:key) }
+    private func read<T:Decodable>(_ type:T.Type,key:String)->T? { persistence.read(type,key:key) }
     func startup() async {
         guard let server = server else { return }
         if !defaults.bool(forKey:"native.didTryLegacy") {
@@ -130,6 +53,9 @@ struct APIClient {
         guard let url = ServerAddress.parse(value) else { message = "请输入有效 HTTPS 地址"; return }
         if server != url {
             verified = false
+            searchTask?.cancel(); trendTask?.cancel()
+            searchBusy=false; trendingBusy=false
+            recommendationCache.removeAll(); detailCache.removeAll()
             recommendations = []
             results = []
             searched = false
@@ -199,19 +125,25 @@ struct APIClient {
             message = "已导入 \(sources.count-before) 个新点播源（已有源自动去重）"
         } catch { report(error) }
     }
-    func loadTrending(_ selection: HotCategory) {
+    func loadTrending(_ selection: HotCategory,force:Bool = false) {
         category = selection
         trendTask?.cancel()
         guard let api = client else { return }
-        trendingBusy = true; trendingError = nil
+        trendingError=nil
+        if !force, let cached=recommendationCache[selection],Date().timeIntervalSince(cached.0)<300 {
+            recommendations=cached.1;trendingBusy=false;return
+        }
+        recommendations=recommendationCache[selection]?.1 ?? (force ? recommendations:[])
+        trendingBusy = true
         trendTask = Task {
             do {
                 let value = try await api.request(TrendingReply.self,"hot-list",query:[.init(name:"id",value:selection.rawValue)])
                 guard !Task.isCancelled, category == selection else { return }
+                recommendationCache[selection]=(Date(),value.items)
                 recommendations = value.items
             } catch {
                 guard !Task.isCancelled else { return }
-                recommendations = []; trendingError = error.localizedDescription
+                trendingError = error.localizedDescription
                 if let e = error as? ClientError, case .unauthorized = e { verified = false }
             }
             if !Task.isCancelled { trendingBusy = false }
@@ -220,7 +152,14 @@ struct APIClient {
     func search(_ value: String) {
         let query = value.trimmingCharacters(in:.whitespacesAndNewlines)
         keyword = query
-        guard !query.isEmpty, let api = client else { return }
+        if query.isEmpty {
+            searchTask?.cancel();results=[];searchBusy=false;searched=false;searchError=nil;failures=0
+            return
+        }
+        guard let api = client else { return }
+        recentSearches.removeAll{$0.caseInsensitiveCompare(query) == .orderedSame}
+        recentSearches.insert(query,at:0)
+        recentSearches=Array(recentSearches.prefix(12))
         searchTask?.cancel()
         results=[];searchError=nil;failures=0;searched=true
         let active=Array(activeSources.prefix(50))
@@ -264,18 +203,30 @@ struct APIClient {
     }
     func detail(_ movie: Movie) async throws -> FilmDetail {
         guard let api = client else { throw ClientError.message("未设置服务器") }
+        let cacheKey=api.server.absoluteString+"|"+movie.id
+        if let value=detailCache[cacheKey], Date().timeIntervalSince(value.0)<120 { return value.1 }
         let source = sources.first{$0.key == movie.sourceKey || $0.url == movie.sourceUrl}
         guard let resolved = source ?? movie.sourceUrl.map({ VODSource(key:movie.sourceKey,name:movie.sourceName,url:$0) }),
               let raw = String(data:try JSONEncoder().encode(resolved),encoding:.utf8) else { throw ClientError.message("该影片的数据源已移除") }
-        return try await api.request(FilmDetail.self,"detail",query:[.init(name:"id",value:movie.vodId),.init(name:"source",value:raw)])
+        let detail=try await api.request(FilmDetail.self,"detail",query:[.init(name:"id",value:movie.vodId),.init(name:"source",value:raw)])
+        if server==api.server {
+            if detailCache.count>=40 { detailCache.removeAll() }
+            detailCache[cacheKey]=(Date(),detail)
+        }
+        return detail
     }
     func favorite(_ movie: Movie) {
         if favorites.contains(where:{$0.id == movie.id}) { favorites.removeAll{$0.id == movie.id} }
         else { favorites.insert(movie,at:0) }
     }
-    func record(_ movie: Movie,episode: Int) {
-        history.removeAll{$0.id == movie.id}; history.insert(WatchRecord(movie:movie,episode:episode),at:0)
-        if history.count > 80 { history.removeLast(history.count-80) }
+    func record(_ movie: Movie,episode: Int,position: Double? = nil,duration: Double? = nil) {
+        let prior=history.first{$0.id==movie.id && $0.episode==episode}
+        let value=WatchRecord(movie:movie,episode:episode,position:position ?? prior?.position,duration:duration ?? prior?.duration)
+        history.removeAll{$0.id==movie.id};history.insert(value,at:0)
+        if history.count>80 { history.removeLast(history.count-80) }
+    }
+    func resumeTime(_ movie:Movie,episode:Int)->Double {
+        history.first{$0.id==movie.id && $0.episode==episode}?.resumeTime ?? 0
     }
     func migrate(server: URL,automatic: Bool = false) async {
         let importer = LegacyImporter()

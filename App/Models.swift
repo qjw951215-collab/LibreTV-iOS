@@ -57,7 +57,22 @@ struct ImportedSources: Codable { let customAPIs: [VODSource]?; let selectedKeys
 struct LegacyEnvelope: Codable { let state: ImportedSources? }
 struct SearchBody: Encodable { let wd: String; let sources: [VODSource]; let filterAdult = true }
 struct PasswordBody: Codable { let password: String }
-struct WatchRecord: Codable, Identifiable { let movie: Movie; let episode: Int; var id: String { movie.id } }
+struct WatchRecord: Codable, Identifiable {
+    let movie: Movie
+    let episode: Int
+    var position: Double? = nil
+    var duration: Double? = nil
+    var id: String { movie.id }
+    var resumeTime: Double {
+        guard let p=position, p.isFinite, p>=0 else { return 0 }
+        if let d=duration,d.isFinite,d>0,p>=d-5 { return 0 }
+        return p
+    }
+    var progress: Double {
+        guard let p=position,let d=duration,p.isFinite,d.isFinite,d>0 else { return 0 }
+        return min(1,max(0,p/d))
+    }
+}
 enum HotCategory: String, CaseIterable, Identifiable {
     case movie = "douban_movie_weekly", domestic = "douban_tv_chinese", international = "douban_tv_global", variety = "douban_show_chinese", overseasVariety = "douban_show_global", baidu = "baidu_teleplay"
     var id: String { rawValue }

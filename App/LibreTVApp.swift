@@ -30,7 +30,7 @@ struct RootScreen: View {
                     NavigationStack { SearchScreen() }
                         .tabItem { Label("搜索",systemImage:"magnifyingglass") }.tag(AppTab.search)
                     NavigationStack { LibraryScreen() }
-                        .tabItem { Label("我的",systemImage:"heart") }.tag(AppTab.library)
+                        .tabItem { Label("媒体库",systemImage:"square.stack") }.tag(AppTab.library)
                     NavigationStack { SettingsScreen() }
                         .tabItem { Label("设置",systemImage:"gearshape.fill") }.tag(AppTab.settings)
                 }
@@ -215,6 +215,7 @@ struct HomeScreen: View {
                                         VStack(alignment:.leading,spacing:6) {
                                             Text(entry.movie.name).font(.subheadline.bold()).lineLimit(2)
                                             Label("第\(entry.episode+1)集",systemImage:"play.circle.fill").font(.caption).foregroundStyle(.cyan)
+                                        if entry.progress>0 { ProgressView(value:entry.progress).tint(.cyan) }
                                         }
                                         Spacer(minLength:3)
                                     }.padding(9).frame(width:210).background(cardBackground,in:RoundedRectangle(cornerRadius:14))
@@ -231,7 +232,7 @@ struct HomeScreen: View {
                     VStack(alignment:.leading,spacing:8) {
                         Text("推荐暂时不可用").font(.subheadline.weight(.medium))
                         Text("不影响点播搜索。").font(.footnote).foregroundStyle(.secondary)
-                        Button("刷新推荐") { model.loadTrending(model.category) }.font(.subheadline)
+                        Button("刷新推荐") { model.loadTrending(model.category,force:true) }.font(.subheadline)
                     }.padding(14).frame(maxWidth:.infinity,alignment:.leading).background(cardBackground,in:RoundedRectangle(cornerRadius:12))
                 }
                 LazyVGrid(columns:cols,spacing:16) {
@@ -243,7 +244,7 @@ struct HomeScreen: View {
                     Text("暂无榜单，仍可搜索影片").foregroundStyle(.secondary)
                 }
             }.padding(17)
-        }.refreshable { model.loadTrending(model.category) }
+        }.refreshable { model.loadTrending(model.category,force:true) }
             .toolbar(.hidden,for:.navigationBar)
             .background(screenBackground)
             .onAppear { if model.recommendations.isEmpty && !model.trendingBusy { model.loadTrending(model.category) } }
@@ -289,10 +290,18 @@ struct SearchScreen: View {
                 HStack {
                     Image(systemName:"magnifyingglass").foregroundStyle(.secondary)
                     TextField("搜索电影、剧集",text:$model.keyword).focused($focused).submitLabel(.search).onSubmit { execute() }
-                    if !model.keyword.isEmpty { Button { model.keyword="" } label:{ Image(systemName:"xmark.circle.fill") }.foregroundStyle(.secondary) }
+                    if !model.keyword.isEmpty { Button { model.search("") } label:{ Image(systemName:"xmark.circle.fill") }.foregroundStyle(.secondary) }
                     Button("搜索") { execute() }.buttonStyle(.borderedProminent).foregroundStyle(.black)
                 }.padding(12).background(.thinMaterial,in:RoundedRectangle(cornerRadius:14))
                 Text("已启用 \(model.activeSources.count) 个点播源").font(.caption).foregroundStyle(.secondary)
+                if (!model.searched || model.keyword.isEmpty) && !model.recentSearches.isEmpty {
+                    HStack { Text("最近搜索").font(.headline); Spacer(); Button("清空") { model.recentSearches=[] }.font(.caption) }
+                    ScrollView(.horizontal,showsIndicators:false) {
+                        HStack { ForEach(model.recentSearches,id:\.self) { term in
+                            Button(term) { model.keyword=term;execute() }.buttonStyle(.bordered)
+                        } }
+                    }
+                }
                 if model.searchBusy { HStack { ProgressView(); Text("正在搜索已启用的片源…").foregroundStyle(.secondary) }.padding(.vertical,12) }
                 if let error=model.searchError { Text(error).foregroundStyle(.orange).padding(.vertical,10) }
                 if model.searched && !model.searchBusy {
@@ -317,23 +326,67 @@ struct SearchScreen: View {
 }
 struct LibraryScreen: View {
     @EnvironmentObject var model: AppModel
+    @State private var selection=0
+    private let columns=[GridItem(.adaptive(minimum:105,maximum:170),spacing:14)]
     var body: some View {
-        List {
-            Section("收藏") {
-                if model.favorites.isEmpty { Text("还没有收藏").foregroundStyle(.secondary) }
-                ForEach(model.favorites) { movie in
-                    NavigationLink { DetailScreen(movie:movie) } label: { MovieRow(movie:movie) }
-                }.onDelete { model.favorites.remove(atOffsets:$0) }
-            }
-            Section("最近观看") {
-                if model.history.isEmpty { Text("暂无观看记录").foregroundStyle(.secondary) }
-                ForEach(model.history) { record in
-                    NavigationLink { DetailScreen(movie:record.movie,initialEpisode:record.episode) } label:{
-                        HStack { MovieRow(movie:record.movie); Spacer(); Text("第\(record.episode+1)集").font(.caption).foregroundStyle(.secondary) }
+        ScrollView {
+            VStack(alignment:.leading,spacing:18) {
+                HStack(spacing:10) {
+                    libraryBadge("收藏",count:model.favorites.count,icon:"heart.fill")
+                    libraryBadge("观看记录",count:model.history.count,icon:"clock.fill")
+                }
+                Picker("媒体库",selection:$selection) {
+                    Text("继续观看").tag(0)
+                    Text("我的收藏").tag(1)
+                }.pickerStyle(.segmented)
+                if selection==0 {
+                    if model.history.isEmpty { empty("暂无观看记录",icon:"play.rectangle") }
+                    ForEach(model.history) { record in
+                        NavigationLink { DetailScreen(movie:record.movie,initialEpisode:record.episode) } label: {
+                            HStack(spacing:13) {
+                                Poster(url:model.client?.imageURL(record.movie.pic),title:record.movie.name,showsTitle:false).frame(width:70,height:105)
+                                VStack(alignment:.leading,spacing:8) {
+                                    Text(record.movie.name).font(.headline).lineLimit(2)
+                                    Text("第\(record.episode+1)集 · "+record.movie.sourceName).font(.caption).foregroundStyle(.secondary)
+                                    if record.progress>0 {
+                                        ProgressView(value:record.progress).tint(.cyan)
+                                        Text("已观看 \(Int(record.progress*100))%").font(.caption2).foregroundStyle(.secondary)
+                                    }
+                                    Label("继续播放",systemImage:"play.circle.fill").font(.caption.bold()).foregroundStyle(.cyan)
+                                }.frame(maxWidth:.infinity,alignment:.leading)
+                                Image(systemName:"chevron.right").font(.caption).foregroundStyle(.secondary)
+                            }.padding(12).background(cardBackground,in:RoundedRectangle(cornerRadius:17))
+                        }.buttonStyle(.plain).contextMenu {
+                            Button("移除记录",role:.destructive) { model.history.removeAll{$0.id==record.id} }
+                        }
                     }
-                }.onDelete { model.history.remove(atOffsets:$0) }
-            }
-        }.scrollContentBackground(.hidden).background(screenBackground).navigationTitle("我的")
+                } else {
+                    if model.favorites.isEmpty { empty("还没有收藏",icon:"heart") }
+                    LazyVGrid(columns:columns,spacing:18) {
+                        ForEach(model.favorites) { movie in
+                            NavigationLink { DetailScreen(movie:movie) } label: {
+                                Poster(url:model.client?.imageURL(movie.pic),title:movie.name)
+                            }.buttonStyle(.plain).contextMenu {
+                                Button("取消收藏",role:.destructive) { model.favorite(movie) }
+                            }
+                        }
+                    }
+                }
+            }.padding(18)
+        }.background(screenBackground).navigationTitle("媒体库")
+    }
+    private func libraryBadge(_ title:String,count:Int,icon:String)->some View {
+        VStack(alignment:.leading,spacing:8) {
+            Label(title,systemImage:icon).font(.caption).foregroundStyle(.cyan)
+            Text("\(count)").font(.system(size:29,weight:.bold,design:.rounded))
+        }.frame(maxWidth:.infinity,alignment:.leading)
+            .padding(16).background(cardBackground,in:RoundedRectangle(cornerRadius:16))
+    }
+    private func empty(_ text:String,icon:String)->some View {
+        VStack(spacing:12) {
+            Image(systemName:icon).font(.system(size:38,weight:.light)).foregroundStyle(.cyan)
+            Text(text).foregroundStyle(.secondary)
+        }.frame(maxWidth:.infinity).padding(.vertical,50)
     }
 }
 struct MovieRow: View {
@@ -355,6 +408,8 @@ struct Playback: Identifiable {
     let alternate: URL?
     let title: String
     let cookies:[HTTPCookie]
+    var resume:Double = 0
+    var episode:Int = 0
 }
 struct DetailScreen: View {
     @EnvironmentObject var model: AppModel
@@ -403,7 +458,11 @@ struct DetailScreen: View {
             }.padding(18)
         }.navigationTitle("影片详情").navigationBarTitleDisplayMode(.inline)
         .task { await load() }
-        .fullScreenCover(item:$playback) { item in PlayerScreen(playback:item) }
+        .fullScreenCover(item:$playback) { item in
+            PlayerScreen(playback:item,onProgress:{ position,duration in
+                model.record(movie,episode:item.episode,position:position,duration:duration)
+            })
+        }
     }
     func load() async {
         loading=true; error=nil
@@ -416,7 +475,7 @@ struct DetailScreen: View {
         let proxy=api.playURL(detail.episodes[index],proxy:true)
         let cookies=HTTPCookieStorage.shared.cookies(for:api.server) ?? []
         model.record(movie,episode:index)
-        playback=Playback(url:direct,alternate:proxy == direct ? nil:proxy,title:movie.name,cookies:cookies)
+        playback=Playback(url:direct,alternate:proxy == direct ? nil:proxy,title:movie.name,cookies:cookies,resume:model.resumeTime(movie,episode:index),episode:index)
     }
 }
 struct SettingsScreen: View {
@@ -460,7 +519,7 @@ struct SettingsScreen: View {
                 Button("导入公开授权测试片源") { Task { await model.importSubscription("https://raw.githubusercontent.com/qjw951215-collab/LibreTV-iOS/main/sources/open-sources.json") } }
                 Button("迁移旧版点播源") { if let server=model.server { Task { await model.migrate(server:server) } } }
             }
-            Section("关于") { LabeledContent("版本",value:"5.0.1 原生版"); Text("SwiftUI + AVKit 原生客户端 · LibreTV 独立非官方客户端").foregroundStyle(.secondary).font(.footnote) }
+            Section("关于") { LabeledContent("版本",value:"5.0.2 原生版"); Text("SwiftUI + AVFoundation 原生客户端 · LibreTV 独立非官方客户端").foregroundStyle(.secondary).font(.footnote) }
         }.scrollContentBackground(.hidden).background(screenBackground).navigationTitle("设置")
             .sheet(isPresented:$showSource) { AddSourceScreen() }
             .alert("更换服务器",isPresented:$showServer) {

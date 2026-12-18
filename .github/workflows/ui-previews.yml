@@ -7,7 +7,7 @@ permissions:
 jobs:
   screenshots:
     runs-on: macos-15-intel
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v6
         with:
@@ -17,9 +17,12 @@ jobs:
         run: |
           python3 - <<'PY'
           from pathlib import Path
-          p = Path("App/NativeClient.swift")
+          p = Path("App/APIClient.swift")
           s = p.read_text()
           s = s.replace('        return url("proxy", query: [.init(name:"url", value:text)])', '        if ProcessInfo.processInfo.arguments.contains("--ui-preview") { return link }\n        return url("proxy", query: [.init(name:"url", value:text)])', 1)
+          p.write_text(s)
+          p = Path("App/NativeClient.swift")
+          s = p.read_text()
           anchor = '        history = read([WatchRecord].self,key:"native.history") ?? []'
           assert anchor in s
           fixture = '''
@@ -43,7 +46,8 @@ jobs:
                           Movie(sourceKey:"open",sourceName:"公开授权影片",vodId:String(index+1),name:p.0,pic:p.1,typeName:"开放电影",year:p.2,area:"荷兰",remarks:"CC BY 3.0",sourceUrl:demoSources[0].url,isAdult:false)
                       }
                       favorites = Array(results.prefix(2))
-                      history = results.first.map { [WatchRecord(movie:$0,episode:0)] } ?? []
+                      history = results.first.map { [WatchRecord(movie:$0,episode:0,position:120,duration:360)] } ?? []
+                      recentSearches = ["开放电影","动画"]
                       searched = true
                       keyword = "开放电影"
                       subscriptions = ["https://example.com/sources.json"]
@@ -179,6 +183,7 @@ jobs:
           SWIFT
           swift /tmp/check-frame.swift playback-smoke/portrait.png playback-smoke/landscape.png playback-smoke/returned.png
       - uses: actions/upload-artifact@v6
+        if: always()
         with:
           name: LibreTV-Playback-smoke
           path: playback-smoke/*.png
@@ -187,8 +192,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          git restore App/NativeClient.swift App/LibreTVApp.swift App/NativePlayer.swift project.yml
+          git restore App/APIClient.swift App/NativeClient.swift App/LibreTVApp.swift App/NativePlayer.swift project.yml
           rm -f App/PreviewClip.mp4
+          mkdir -p docs/player
+          cp playback-smoke/*.png docs/player/
           python3 - <<'PY'
           from pathlib import Path
           p=Path("README.md")
@@ -196,7 +203,7 @@ jobs:
           start="<!-- native-ui-gallery:start -->"
           end="<!-- native-ui-gallery:end -->"
           gallery="""<!-- native-ui-gallery:start -->
-          ## 原生界面预览（5.0.1）
+          ## 原生界面预览（5.0.2）
 
           以下由 iPhone 模拟器运行 SwiftUI 客户端获取，使用独立示例数据；不是网页截图，也不包含任何账号、密码或私人服务器记录。海报为 Blender Foundation 开放电影素材。
 
@@ -207,6 +214,12 @@ jobs:
           | 我的 | 设置 |
           | :---: | :---: |
           | <img src="docs/screenshots/library.png" width="230" alt="收藏与历史"> | <img src="docs/screenshots/settings.png" width="230" alt="设置与片源"> |
+
+          | 竖屏播放 | 横屏播放 | 退出横屏 |
+          | :---: | :---: | :---: |
+          | <img src="docs/player/portrait.png" width="170" alt="竖屏播放"> | <img src="docs/player/landscape.png" width="320" alt="横屏播放"> | <img src="docs/player/returned.png" width="170" alt="退出横屏"> |
+
+          播放截图采用自制彩条视频，验证真实画面在横竖屏间仍可渲染。
 
           示例海报：© Blender Foundation / [Big Buck Bunny](https://commons.wikimedia.org/wiki/File:Big_buck_bunny_poster_big.jpg)、[Sintel](https://commons.wikimedia.org/wiki/File:Sintel_poster.jpg)、[Tears of Steel](https://commons.wikimedia.org/wiki/File:Tos-poster.png)，[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)。截图仅展示客户端布局，不表示所有影片均有授权播放源。[当前模拟器截图记录](https://github.com/qjw951215-collab/LibreTV-iOS/actions/runs/${{ github.run_id }})。
           <!-- native-ui-gallery:end -->
@@ -223,7 +236,7 @@ jobs:
           PY
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add docs/screenshots README.md
+          git add docs/screenshots docs/player README.md
           git diff --cached --quiet && exit 0
           git commit -m "Document native iPhone UI with simulator screenshots"
           git pull --rebase origin main

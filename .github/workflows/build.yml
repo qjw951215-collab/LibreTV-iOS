@@ -70,6 +70,7 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v6
       - uses: actions/download-artifact@v7
         with:
           name: LibreTV-IPA
@@ -80,4 +81,4 @@ jobs:
         run: |
           sha256sum -c SHA256SUMS.txt
           VERSION=$(cat VERSION.txt)
-          gh release create "build-${GITHUB_RUN_NUMBER}" LibreTV.ipa SHA256SUMS.txt --target "$GITHUB_SHA" --title "LibreTV iOS v${VERSION}（未签名）" --notes "原生 iPhone 客户端。支持 SwiftUI 轮播首页、逐源搜索、影片详情、收藏、观看记录与 AVFoundation 播放器。优化全屏切换、缓冲与封面加载。IPA 需要自行签名，继续使用原有 HTTPS LibreTV 服务器。界面截图见仓库 README。"
+          gh release create "build-${GITHUB_RUN_NUMBER}" LibreTV.ipa SHA256SUMS.txt --target "$GITHUB_SHA" --title "LibreTV iOS v${VERSION}（未签名）" --notes-file docs/RELEASE_NOTES.md

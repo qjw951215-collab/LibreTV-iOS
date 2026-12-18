@@ -6,6 +6,15 @@ import ImageIO
     static let shared=PosterCache()
     private let cache=NSCache<NSURL,UIImage>()
     private var pending:[URL:Task<UIImage?,Never>]=[:]
+    private static let anonymousSession: URLSession = {
+        let config=URLSessionConfiguration.ephemeral
+        config.httpShouldSetCookies=false
+        config.httpCookieStorage=nil
+        config.urlCredentialStorage=nil
+        config.timeoutIntervalForRequest=7
+        config.timeoutIntervalForResource=9
+        return URLSession(configuration:config)
+    }()
     init() {
         cache.totalCostLimit=48*1024*1024
         cache.countLimit=120
@@ -14,21 +23,32 @@ import ImageIO
         if let image=cache.object(forKey:url as NSURL) { return image }
         if let task=pending[url] { return await task.value }
         let task=Task<UIImage?,Never> {
-            var req=URLRequest(url:url)
-            req.cachePolicy = .returnCacheDataElseLoad
-            req.timeoutInterval=18
-            guard let (data,response)=try? await URLSession.shared.data(for:req),
-                  let status=response as? HTTPURLResponse, (200..<300).contains(status.statusCode),
-                  let source=CGImageSourceCreateWithData(data as CFData,nil) else { return nil }
-            let options:[CFString:Any]=[kCGImageSourceCreateThumbnailFromImageAlways:true,kCGImageSourceThumbnailMaxPixelSize:960,kCGImageSourceCreateThumbnailWithTransform:true]
-            guard let cg=CGImageSourceCreateThumbnailAtIndex(source,0,options as CFDictionary) else { return nil }
-            return UIImage(cgImage:cg)
+            if url.path.hasSuffix("/api/proxy"),
+               let raw=URLComponents(url:url,resolvingAgainstBaseURL:false)?.queryItems?.first(where:{$0.name=="url"})?.value,
+               let direct=URL(string:raw),direct.scheme?.lowercased()=="https",direct.host != nil,direct.user==nil,direct.password==nil {
+                if let image=await Self.fetch(direct,session:Self.anonymousSession,timeout:7) { return image }
+            }
+            return await Self.fetch(url,session:URLSession.shared,timeout:18)
         }
         pending[url]=task
         let image=await task.value
         pending[url]=nil
         if let image=image, let cg=image.cgImage { cache.setObject(image,forKey:url as NSURL,cost:cg.width*cg.height*4) }
         return image
+    }
+    private static func fetch(_ url:URL,session:URLSession,timeout:TimeInterval) async -> UIImage? {
+        var req=URLRequest(url:url)
+        req.cachePolicy = .useProtocolCachePolicy
+        req.timeoutInterval=timeout
+        guard let (data,response)=try? await session.data(for:req),
+              let status=response as? HTTPURLResponse,(200..<300).contains(status.statusCode),
+              data.count<=20*1024*1024 else { return nil }
+        return await Task.detached(priority:.utility) {
+            guard let source=CGImageSourceCreateWithData(data as CFData,nil) else { return nil as UIImage? }
+            let options:[CFString:Any]=[kCGImageSourceCreateThumbnailFromImageAlways:true,kCGImageSourceThumbnailMaxPixelSize:960,kCGImageSourceCreateThumbnailWithTransform:true]
+            guard let cg=CGImageSourceCreateThumbnailAtIndex(source,0,options as CFDictionary) else { return nil }
+            return UIImage(cgImage:cg)
+        }.value
     }
 }
 struct CachedRemoteImage<Content:View>: View {

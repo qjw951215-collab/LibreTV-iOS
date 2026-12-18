@@ -19,6 +19,7 @@ final class PlayerSurfaceView: UIView {
 }
 struct PlayerSurface: UIViewRepresentable {
     let player: AVPlayer
+    var fill:Bool = false
     func makeUIView(context: Context) -> PlayerSurfaceView {
         let view = PlayerSurfaceView()
         view.videoLayer.player = player
@@ -26,6 +27,7 @@ struct PlayerSurface: UIViewRepresentable {
     }
     func updateUIView(_ uiView: PlayerSurfaceView,context: Context) {
         if uiView.videoLayer.player !== player { uiView.videoLayer.player = player }
+        uiView.videoLayer.videoGravity=fill ? .resizeAspectFill : .resizeAspect
     }
     static func dismantleUIView(_ uiView: PlayerSurfaceView,coordinator: ()) {
         uiView.videoLayer.player = nil
@@ -40,6 +42,11 @@ struct PlayerSurface: UIViewRepresentable {
     @Published private(set) var buffering = true
     @Published private(set) var alternate = false
     @Published var lowBandwidth = false
+    @Published private(set) var buffered:Double = 0
+    @Published private(set) var speed:Float = 1
+    @Published private(set) var slowNetwork = false
+    private var bufferingSince:Date?
+    private var readyForProgress=false
     @Published var errorText: String?
     private var statusObservation: NSKeyValueObservation?
     private var timeObservation: NSKeyValueObservation?
@@ -49,6 +56,7 @@ struct PlayerSurface: UIViewRepresentable {
     private var intendedPlay = true
     private var pendingSeek: Double?
     private var started = false
+    private var clockTask:Task<Void,Never>?
     init(playback: Playback) {
         self.playback = playback
         player.automaticallyWaitsToMinimizeStalling = true
@@ -56,22 +64,33 @@ struct PlayerSurface: UIViewRepresentable {
     func start() {
         guard !started else { return }
         started=true
+        try? AVAudioSession.sharedInstance().setCategory(.playback,mode:.moviePlayback)
+        try? AVAudioSession.sharedInstance().setActive(true)
         periodic = player.addPeriodicTimeObserver(forInterval:CMTime(seconds:0.4,preferredTimescale:600),queue:.main) { [weak self] _ in
             Task { @MainActor in self?.refresh() }
         }
         timeObservation=player.observe(\.timeControlStatus,options:[.new,.initial]) { [weak self] _,_ in
             Task { @MainActor in self?.refresh() }
         }
-        load(resume:0)
+        load(resume:playback.resume)
+        clockTask=Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds:1_000_000_000)
+                guard !Task.isCancelled else { break }
+                self?.refresh()
+            }
+        }
     }
     func stop() {
         guard started else { return }
         started=false
+        clockTask?.cancel();clockTask=nil
         player.pause()
         if let periodic=periodic { player.removeTimeObserver(periodic); self.periodic=nil }
         statusObservation=nil; timeObservation=nil
         clearNotifications()
         player.replaceCurrentItem(with:nil)
+        try? AVAudioSession.sharedInstance().setActive(false,options:.notifyOthersOnDeactivation)
     }
     private func clearNotifications() {
         if let endObserver=endObserver { NotificationCenter.default.removeObserver(endObserver); self.endObserver=nil }
@@ -80,17 +99,24 @@ struct PlayerSurface: UIViewRepresentable {
     private func refresh() {
         guard started else { return }
         let time=player.currentTime().seconds
-        if time.isFinite,time>=0 { position=time }
+        if readyForProgress,time.isFinite,time>=0 { position=time }
         let length=player.currentItem?.duration.seconds ?? 0
         duration = length.isFinite && length>0 ? length:0
+        let ranges=player.currentItem?.loadedTimeRanges ?? []
+        buffered=ranges.map { CMTimeRangeGetEnd($0.timeRangeValue).seconds }.filter{$0.isFinite}.max() ?? 0
         playing=player.timeControlStatus == .playing
         buffering=intendedPlay && errorText==nil &&
-            (player.currentItem?.status == .unknown || player.timeControlStatus == .waitingToPlayAtSpecifiedRate)
+            (player.currentItem?.status == .unknown || player.timeControlStatus == .waitingToPlayAtSpecifiedRate || !readyForProgress)
+        if buffering {
+            if bufferingSince==nil { bufferingSince=Date() }
+            slowNetwork=Date().timeIntervalSince(bufferingSince ?? Date())>15
+        } else { bufferingSince=nil;slowNetwork=false }
     }
     private func load(resume:Double) {
         clearNotifications()
         statusObservation=nil
-        errorText=nil; buffering=true
+        errorText=nil; buffering=true;bufferingSince=Date();slowNetwork=false
+        readyForProgress=false;position=resume;duration=0;buffered=0
         let url=(alternate ? playback.alternate : nil) ?? playback.url
         let cookies=playback.cookies.filter{
             $0.domain.trimmingCharacters(in:CharacterSet(charactersIn:".")).lowercased()==url.host?.lowercased()
@@ -107,9 +133,19 @@ struct PlayerSurface: UIViewRepresentable {
                 if item.status == .readyToPlay {
                     if let seconds=self.pendingSeek {
                         self.pendingSeek=nil
-                        self.player.seek(to:CMTime(seconds:seconds,preferredTimescale:600),toleranceBefore:CMTime(seconds:0.4,preferredTimescale:600),toleranceAfter:CMTime(seconds:0.4,preferredTimescale:600))
+                        self.player.pause()
+                        self.player.seek(to:CMTime(seconds:seconds,preferredTimescale:600),toleranceBefore:CMTime(seconds:0.4,preferredTimescale:600),toleranceAfter:CMTime(seconds:0.4,preferredTimescale:600)) { [weak self,weak item] _ in
+                            Task { @MainActor in
+                                guard let self=self,let item=item,self.player.currentItem === item else { return }
+                                self.readyForProgress=true
+                                if self.intendedPlay { self.player.play() }
+                                self.refresh()
+                            }
+                        }
+                    } else {
+                        self.readyForProgress=true
+                        if self.intendedPlay { self.player.play() }
                     }
-                    if self.intendedPlay { self.player.play() }
                     self.refresh()
                 } else if item.status == .failed {
                     self.fail(item.error)
@@ -125,7 +161,7 @@ struct PlayerSurface: UIViewRepresentable {
             let error=notification.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error
             Task { @MainActor in self?.fail(error) }
         }
-        if intendedPlay { player.play() }
+        if intendedPlay && resume<=0 { player.play() }
     }
     private func fail(_ error:Error?) {
         guard started else { return }
@@ -156,6 +192,11 @@ struct PlayerSurface: UIViewRepresentable {
         guard playback.alternate != nil else { return }
         alternate.toggle(); intendedPlay=true;load(resume:position)
     }
+    var canSaveProgress:Bool { readyForProgress && duration>0 }
+    func setSpeed(_ value:Float) {
+        speed=value;player.defaultRate=value
+        if playing { player.rate=value }
+    }
     func setQuality(_ value:Bool) {
         lowBandwidth=value
         player.currentItem?.preferredPeakBitRate=value ? 2_500_000 : 0
@@ -163,28 +204,42 @@ struct PlayerSurface: UIViewRepresentable {
 }
 struct PlayerScreen: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
     @StateObject private var session: PlaybackSession
     @State private var controls = true
     @State private var landscape = false
     @State private var scrubbing = false
+    @State private var fill = false
+    @State private var lastReported:Double = -1
     @State private var scrubTime = 0.0
     @State private var hideTask:Task<Void,Never>?
     let playback: Playback
-    init(playback: Playback) {
+    let onProgress:(Double,Double)->Void
+    init(playback: Playback,onProgress:@escaping (Double,Double)->Void = {_,_ in}) {
         self.playback=playback
+        self.onProgress=onProgress
         _session=StateObject(wrappedValue:PlaybackSession(playback:playback))
     }
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            PlayerSurface(player:session.player)
-                .ignoresSafeArea()
-                .contentShape(Rectangle())
-                .onTapGesture { controls.toggle(); scheduleHide() }
+            GeometryReader { geo in
+                PlayerSurface(player:session.player,fill:fill)
+                    .contentShape(Rectangle())
+                    .gesture(SpatialTapGesture(count:2).exclusively(before:TapGesture()).onEnded { value in
+                        switch value {
+                        case .first(let tap):
+                            session.seek(session.position+(tap.location.x<geo.size.width/2 ? -10:10))
+                            controls=true;scheduleHide()
+                        case .second:
+                            controls.toggle();scheduleHide()
+                        }
+                    })
+            }.ignoresSafeArea()
             if session.buffering {
                 VStack(spacing:8) {
                     ProgressView().tint(.white)
-                    Text("正在缓冲…").font(.caption).foregroundStyle(.white)
+                    Text(session.slowNetwork ? "网络较慢，可切换线路":"正在缓冲…").font(.caption).foregroundStyle(.white)
                 }.padding(14).background(.black.opacity(0.64),in:RoundedRectangle(cornerRadius:10))
                 .allowsHitTesting(false)
             }
@@ -215,7 +270,20 @@ struct PlayerScreen: View {
         }.statusBarHidden(landscape)
             .animation(.easeInOut(duration:0.16),value:controls)
             .onAppear { session.start(); scheduleHide() }
-            .onDisappear { hideTask?.cancel(); session.stop(); if landscape { rotate(false) } }
+            .onChange(of:session.playing) { playing in if playing { scheduleHide() } }
+            .onChange(of:session.position) { position in
+                if session.canSaveProgress,position>0,abs(position-lastReported)>=15 {
+                    lastReported=position;onProgress(position,session.duration)
+                }
+            }
+            .onChange(of:scenePhase) { phase in
+                if phase != .active && session.canSaveProgress { onProgress(session.position,session.duration) }
+            }
+            .onDisappear {
+                hideTask?.cancel()
+                if session.canSaveProgress { onProgress(session.position,session.duration) }
+                session.stop();if landscape { rotate(false) }
+            }
     }
     private var topBar: some View {
         HStack(spacing:13) {
@@ -229,6 +297,12 @@ struct PlayerScreen: View {
             Button { session.setQuality(!session.lowBandwidth);scheduleHide() } label: {
                 Text(session.lowBandwidth ? "流畅":"自动").font(.caption.bold()).padding(7).background(.white.opacity(0.15),in:Capsule())
             }.accessibilityLabel("切换自适应画质")
+            Menu {
+                ForEach([Float(0.5),0.75,1,1.25,1.5,2],id:\.self) { rate in
+                    Button(String(format:"%gx",rate)) { session.setSpeed(rate);scheduleHide() }
+                }
+                Button(fill ? "适应画面":"填充画面") { fill.toggle();scheduleHide() }
+            } label: { Image(systemName:"ellipsis.circle").font(.title2).frame(width:36,height:44) }.accessibilityLabel("倍速与画面")
             Button { rotate(!landscape); scheduleHide() } label:{
                 Image(systemName:landscape ? "arrow.down.right.and.arrow.up.left":"arrow.up.left.and.arrow.down.right").font(.system(size:21,weight:.semibold)).frame(width:44,height:44)
             }.accessibilityLabel(landscape ? "退出横屏":"横屏全屏")
@@ -244,9 +318,16 @@ struct PlayerScreen: View {
                 }).disabled(session.duration<=0).tint(.cyan)
                 Text(session.duration>0 ? format(session.duration):"--:--").monospacedDigit().font(.caption)
             }
+            if session.duration>0 {
+                ProgressView(value:min(1,max(0,session.buffered/session.duration))).tint(.white.opacity(0.5)).accessibilityLabel("已缓冲进度")
+            }
             HStack {
                 Text(session.alternate ? "服务器代理":"当前线路").font(.caption).foregroundStyle(.secondary)
+                Text(String(format:"%gx",session.speed)).font(.caption).foregroundStyle(.secondary)
                 Spacer()
+                if session.slowNetwork {
+                    Button("重试") { session.retry();scheduleHide() }.font(.caption.bold()).foregroundStyle(.cyan)
+                }
                 if playback.alternate != nil {
                     Button(session.alternate ? "切回直连":"备用线路") { session.swapRoute(); scheduleHide() }.font(.caption.bold()).foregroundStyle(.cyan)
                 }
