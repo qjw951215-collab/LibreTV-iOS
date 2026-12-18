@@ -1,0 +1,159 @@
+name: Capture native iPhone UI
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/ui-previews.yml"
+permissions:
+  contents: write
+jobs:
+  screenshots:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+      - name: Prepare preview fixtures (simulator only)
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("App/NativeClient.swift")
+          s = p.read_text()
+          s = s.replace('        return url("proxy", query: [.init(name:"url", value:text)])', '        if ProcessInfo.processInfo.arguments.contains("--ui-preview") { return link }\n        return url("proxy", query: [.init(name:"url", value:text)])', 1)
+          anchor = '        history = read([WatchRecord].self,key:"native.history") ?? []'
+          assert anchor in s
+          fixture = '''
+                  if ProcessInfo.processInfo.arguments.contains("--ui-preview") {
+                      address = "https://example.com"
+                      verified = true
+                      let posters = [
+                          ("Big Buck Bunny（大雄兔）", "https://upload.wikimedia.org/wikipedia/commons/c/c5/Big_buck_bunny_poster_big.jpg", "2008"),
+                          ("Sintel（辛特尔）", "https://upload.wikimedia.org/wikipedia/commons/8/8f/Sintel_poster.jpg", "2010"),
+                          ("Tears of Steel（钢铁之泪）", "https://thumb.wikimedia.org/wikipedia/commons/thumb/7/70/Tos-poster.png/500px-Tos-poster.png", "2012")
+                      ]
+                      let demoSources = [
+                          VODSource(key:"open",name:"公开授权影片",url:"https://example.com/api.php/provide/vod",isAdult:false,enabled:true),
+                          VODSource(key:"studio",name:"开放动画",url:"https://example.com/studio.json",isAdult:false,enabled:true)
+                      ]
+                      sources = demoSources
+                      recommendations = posters.enumerated().map { index, p in
+                          Trending(id:String(index),title:p.0,cover:p.1,rating:nil)
+                      }
+                      results = posters.enumerated().map { index, p in
+                          Movie(sourceKey:"open",sourceName:"公开授权影片",vodId:String(index+1),name:p.0,pic:p.1,typeName:"开放电影",year:p.2,area:"荷兰",remarks:"CC BY 3.0",sourceUrl:demoSources[0].url,isAdult:false)
+                      }
+                      favorites = Array(results.prefix(2))
+                      history = results.first.map { [WatchRecord(movie:$0,episode:0)] } ?? []
+                      searched = true
+                      keyword = "开放电影"
+                      subscriptions = ["https://example.com/sources.json"]
+                  }
+          '''
+          s = s.replace(anchor, anchor+fixture, 1)
+          s = s.replace('    func startup() async {','    func startup() async {\n        if ProcessInfo.processInfo.arguments.contains("--ui-preview") { return }',1)
+          p.write_text(s)
+          p=Path("App/LibreTVApp.swift")
+          s=p.read_text()
+          anchor='    @State private var tab: AppTab = .home'
+          assert anchor in s
+          s=s.replace(anchor,'    @State private var tab: AppTab = ProcessInfo.processInfo.arguments.contains("--screen-search") ? .search : ProcessInfo.processInfo.arguments.contains("--screen-settings") ? .settings : ProcessInfo.processInfo.arguments.contains("--screen-library") ? .library : .home',1)
+          anchor='            if model.verified {'
+          assert anchor in s
+          s=s.replace(anchor,'            if ProcessInfo.processInfo.arguments.contains("--screen-detail"), let movie = model.results.first {\n                NavigationStack { DetailScreen(movie:movie) }\n            } else if model.verified {',1)
+          anchor='        do { detail=try await model.detail(movie) } catch { self.error=error.localizedDescription }'
+          assert anchor in s
+          s=s.replace(anchor,'''
+                  if ProcessInfo.processInfo.arguments.contains("--ui-preview") {
+                      detail = FilmDetail(episodes:["https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8"],videoInfo:FilmInfo(title:movie.name,cover:movie.pic,desc:"Blender Foundation 开放授权动画电影。",typeName:"开放电影",year:"2008",area:"荷兰",director:nil,actor:nil,remarks:"CC BY 3.0",sourceKey:movie.sourceKey,sourceName:movie.sourceName,sourceUrl:movie.sourceUrl))
+                      return
+                  }
+          '''+anchor,1)
+          p.write_text(s)
+          PY
+      - name: Generate and build simulator app
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          command -v xcodegen || brew install xcodegen
+          python3 scripts/make_icon.py
+          xcodegen generate
+          DEVICE=$(xcrun simctl list devices available -j | python3 -c 'import sys,json; d=[x for k,v in json.load(sys.stdin)["devices"].items() if "iOS" in k for x in v if x["isAvailable"] and "iPhone" in x["name"]]; d.sort(key=lambda x:(x["name"]!="iPhone 16 Pro", x["name"]!="iPhone 17 Pro")); print(d[0]["udid"])')
+          echo "DEVICE=$DEVICE" >> "$GITHUB_ENV"
+          xcrun simctl boot "$DEVICE" || true
+          xcrun simctl bootstatus "$DEVICE" -b
+          xcrun simctl status_bar "$DEVICE" override --time 9:41 --dataNetwork wifi --wifiMode active --wifiBars 3 --batteryState unplugged --batteryLevel 100 || true
+          xcodebuild -project LibreTV.xcodeproj -scheme LibreTV -configuration Debug -destination "id=$DEVICE" -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+          APP=build/Build/Products/Debug-iphonesimulator/LibreTV.app
+          test -d "$APP"
+          xcrun simctl install "$DEVICE" "$APP"
+      - name: Capture five simulator screens
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p docs/screenshots
+          for SCREEN in home search detail library settings; do
+            xcrun simctl terminate "$DEVICE" com.libretv.ios.client || true
+            xcrun simctl launch "$DEVICE" com.libretv.ios.client --ui-preview "--screen-$SCREEN"
+            sleep 8
+            xcrun simctl io "$DEVICE" screenshot "docs/screenshots/$SCREEN.png"
+            test -s "docs/screenshots/$SCREEN.png"
+            sips -g pixelWidth -g pixelHeight "docs/screenshots/$SCREEN.png"
+          done
+          xcrun simctl terminate "$DEVICE" com.libretv.ios.client || true
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib
+          files=list(Path("docs/screenshots").glob("*.png"))
+          assert len(files)==5
+          assert len({hashlib.sha256(p.read_bytes()).hexdigest() for p in files})==5, "Screenshots must be distinct"
+          PY
+      - uses: actions/upload-artifact@v6
+        with:
+          name: LibreTV-Native-UI
+          path: docs/screenshots/*.png
+          if-no-files-found: error
+      - name: Publish screen gallery
+        shell: bash
+        run: |
+          set -euo pipefail
+          git restore App/NativeClient.swift App/LibreTVApp.swift
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path("README.md")
+          text=p.read_text()
+          start="<!-- native-ui-gallery:start -->"
+          end="<!-- native-ui-gallery:end -->"
+          gallery="""<!-- native-ui-gallery:start -->
+          ## 原生界面预览（2.0）
+
+          以下由 iPhone 模拟器运行 SwiftUI 客户端获取，使用独立示例数据；不是网页截图，也不包含任何账号、密码或私人服务器记录。海报为 Blender Foundation 开放电影素材。
+
+          | 首页 | 搜索 | 影片详情 |
+          | :---: | :---: | :---: |
+          | <img src="docs/screenshots/home.png" width="230" alt="首页"> | <img src="docs/screenshots/search.png" width="230" alt="搜索"> | <img src="docs/screenshots/detail.png" width="230" alt="详情"> |
+
+          | 我的 | 设置 |
+          | :---: | :---: |
+          | <img src="docs/screenshots/library.png" width="230" alt="收藏与历史"> | <img src="docs/screenshots/settings.png" width="230" alt="设置与片源"> |
+
+          示例海报：© Blender Foundation / [Big Buck Bunny](https://commons.wikimedia.org/wiki/File:Big_buck_bunny_poster_big.jpg)、[Sintel](https://commons.wikimedia.org/wiki/File:Sintel_poster.jpg)、[Tears of Steel](https://commons.wikimedia.org/wiki/File:Tos-poster.png)，[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)。截图仅展示客户端布局，不表示所有影片均有授权播放源。
+          <!-- native-ui-gallery:end -->
+          """
+          gallery="\n".join(line[10:] if line.startswith("          ") else line for line in gallery.splitlines())+"\n"
+          if start in text and end in text:
+              a=text.index(start); b=text.index(end)+len(end)
+              text=text[:a]+gallery+text[b:]
+          else:
+              anchor="## 下载"
+              assert anchor in text
+              text=text.replace(anchor,gallery+"\n"+anchor,1)
+          p.write_text(text)
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/screenshots README.md
+          git diff --cached --quiet && exit 0
+          git commit -m "Document native iPhone UI with simulator screenshots"
+          git push origin HEAD:main
