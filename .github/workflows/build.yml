@@ -7,8 +7,6 @@ on:
       - "Tests/**"
       - "scripts/**"
       - "project.yml"
-      - ".github/workflows/build.yml"
-      - ".github/workflows/ui-previews.yml"
   workflow_dispatch:
 permissions:
   contents: read

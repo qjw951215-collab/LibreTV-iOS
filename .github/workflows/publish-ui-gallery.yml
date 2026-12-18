@@ -1,6 +1,17 @@
-name: Publish verified UI screenshot artifact
+name: Publish verified IPA and UI
 on:
   workflow_dispatch:
+    inputs:
+      run_id:
+        description: Original device / simulator build run
+        required: true
+        default: "50254501214"
+        type: string
+      expected_sha:
+        description: Exact commit built by the original workflow
+        required: true
+        default: "fdec1a6a886b6936f18b7c420ddc4be4cd19a9af"
+        type: string
 permissions:
   contents: write
   actions: read
@@ -9,38 +20,88 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: Verify original run and built revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ inputs.run_id }}
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+          [[ "$EXPECTED_SHA" =~ ^[a-f0-9]{40}$ ]]
+          actual=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID" --jq .head_sha)
+          test "$actual" = "$EXPECTED_SHA"
+          git merge-base --is-ancestor "$EXPECTED_SHA" HEAD
+          gh api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs" > "$RUNNER_TEMP/jobs.json"
+          jq -e '.jobs | any(.name=="build" and .conclusion=="success")' "$RUNNER_TEMP/jobs.json"
+          jq -e '.jobs | any(.name=="previews / screenshots" and ([.steps[] | select(.name=="Capture five simulator screens" and .conclusion=="success")] | length)==1 and ([.steps[] | select(.name=="Verify a real video frame before, during, and after landscape" and .conclusion=="failure")] | length)==1)' "$RUNNER_TEMP/jobs.json"
+          # Verify the IPA was built from the exact unchanged app sources.
+          git diff --exit-code "$EXPECTED_SHA" HEAD -- App Tests project.yml
+      - uses: actions/download-artifact@v7
+        with:
+          name: LibreTV-IPA
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+          path: verified-ipa
       - uses: actions/download-artifact@v7
         with:
           name: LibreTV-Native-UI
-          run-id: 50242214553
+          run-id: ${{ inputs.run_id }}
           github-token: ${{ github.token }}
           path: docs/screenshots
-      - name: Validate and add gallery to README
+      - uses: actions/download-artifact@v7
+        with:
+          name: LibreTV-Playback-smoke
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+          path: playback-smoke
+      - name: Revalidate device package and all simulator images
+        run: |
+          set -euo pipefail
+          (cd verified-ipa && sha256sum -c SHA256SUMS.txt && unzip -t LibreTV.ipa)
+          python3 -m venv "$RUNNER_TEMP/frame-check"
+          "$RUNNER_TEMP/frame-check/bin/pip" install --quiet Pillow
+          "$RUNNER_TEMP/frame-check/bin/python" .github/scripts/verify_playback.py playback-smoke
+          "$RUNNER_TEMP/frame-check/bin/python" - <<'PY'
+          from pathlib import Path
+          from PIL import Image
+          import zipfile, plistlib, hashlib
+          with zipfile.ZipFile("verified-ipa/LibreTV.ipa") as z:
+              p=plistlib.loads(z.read("Payload/LibreTV.app/Info.plist"))
+              assert p["CFBundleIdentifier"]=="com.libretv.ios.client"
+              assert p["CFBundleShortVersionString"]=="1.0"
+              assert p["CFBundleVersion"]=="8"
+              assert "Payload/LibreTV.app/LibreTV" in z.namelist()
+          assert Path("verified-ipa/VERSION.txt").read_text().strip()=="1.0"
+          hashes=set()
+          for name in ("home","search","detail","library","settings"):
+              f=Path("docs/screenshots")/(name+".png")
+              with Image.open(f) as image:
+                  assert image.width>=700 and image.height>image.width
+                  image.verify()
+              hashes.add(hashlib.sha256(f.read_bytes()).hexdigest())
+          assert len(hashes)==5
+          print("Verified package version, checksum, five distinct UI images.")
+          PY
+      - name: Publish screen gallery
         shell: bash
         run: |
           set -euo pipefail
+          mkdir -p docs/player
+          cp playback-smoke/*.png docs/player/
           python3 - <<'PY'
           from pathlib import Path
-          import struct,hashlib
-          screens=["home","search","detail","library","settings"]
-          files=[Path("docs/screenshots")/(name+".png") for name in screens]
-          digests=set()
-          for p in files:
-              data=p.read_bytes()
-              assert data.startswith(b"\x89PNG\r\n\x1a\n")
-              w,h=struct.unpack(">II",data[16:24])
-              assert w>=700 and h>=1000,(p,w,h)
-              digests.add(hashlib.sha256(data).hexdigest())
-              print(p,w,h,len(data))
-          assert len(digests)==5
-          readme=Path("README.md")
-          text=readme.read_text()
+          p=Path("README.md")
+          text=p.read_text()
           start="<!-- native-ui-gallery:start -->"
           end="<!-- native-ui-gallery:end -->"
           gallery="""<!-- native-ui-gallery:start -->
-          ## 原生界面预览（2.0）
+          ## 原生界面预览（1.0）
 
-          以下是 iPhone 模拟器实际运行 SwiftUI 客户端的截图，使用公开授权的示例影片和模拟配置，不包含私人账号或服务器记录。
+          以下由 iPhone 模拟器运行 SwiftUI 客户端获取，使用独立示例数据；不是网页截图，也不包含任何账号、密码或私人服务器记录。海报为 Blender Foundation 开放电影素材。
 
           | 首页 | 搜索 | 影片详情 |
           | :---: | :---: | :---: |
@@ -50,21 +111,60 @@ jobs:
           | :---: | :---: |
           | <img src="docs/screenshots/library.png" width="230" alt="收藏与历史"> | <img src="docs/screenshots/settings.png" width="230" alt="设置与片源"> |
 
-          示例海报：© Blender Foundation / [Big Buck Bunny](https://commons.wikimedia.org/wiki/File:Big_buck_bunny_poster_big.jpg)、[Sintel](https://commons.wikimedia.org/wiki/File:Sintel_poster.jpg)、[Tears of Steel](https://commons.wikimedia.org/wiki/File:Tos-poster.png)，[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)。[模拟器截图构建记录](https://github.com/qjw951215-collab/LibreTV-iOS/actions/runs/50242214553)。
+          | 竖屏播放 | 横屏播放 | 退出横屏 |
+          | :---: | :---: | :---: |
+          | <img src="docs/player/portrait.png" width="170" alt="竖屏播放"> | <img src="docs/player/landscape.png" width="320" alt="横屏播放"> | <img src="docs/player/returned.png" width="170" alt="退出横屏"> |
+
+          播放截图采用自制彩条视频，验证真实画面在横竖屏间仍可渲染；若模拟器返回旋转后的竖向原始缓冲图，仅在确认实际彩条方向正确后将截图归正。
+
+          示例海报：© Blender Foundation / [Big Buck Bunny](https://commons.wikimedia.org/wiki/File:Big_buck_bunny_poster_big.jpg)、[Sintel](https://commons.wikimedia.org/wiki/File:Sintel_poster.jpg)、[Tears of Steel](https://commons.wikimedia.org/wiki/File:Tos-poster.png)，[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)。截图仅展示客户端布局，不表示所有影片均有授权播放源。[当前模拟器截图记录](https://github.com/qjw951215-collab/LibreTV-iOS/actions/runs/${{ inputs.run_id }})。
           <!-- native-ui-gallery:end -->
           """
+          gallery="\n".join(line[10:] if line.startswith("          ") else line for line in gallery.splitlines())+"\n"
           if start in text and end in text:
               a=text.index(start); b=text.index(end)+len(end)
               text=text[:a]+gallery+text[b:]
           else:
-              assert "## 下载" in text
-              text=text.replace("## 下载",gallery+"\n## 下载",1)
-          readme.write_text(text)
+              anchor="## 下载"
+              assert anchor in text
+              text=text.replace(anchor,gallery+"\n"+anchor,1)
+          p.write_text(text)
           PY
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add docs/screenshots README.md
-          if git diff --cached --quiet; then exit 0; fi
-          git commit -m "Publish native iPhone simulator screenshots"
+          git add docs/screenshots docs/player README.md
+          git diff --cached --quiet && exit 0
+          git commit -m "Publish verified 1.0 native screenshots and playback frames"
           git pull --rebase origin main
           git push origin HEAD:main
+
+      - name: Publish and verify the official v1.0 release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+        run: |
+          set -euo pipefail
+          if gh release view v1.0 >/dev/null 2>&1; then
+            tag_sha=$(gh api "repos/$GH_REPO/git/ref/tags/v1.0" --jq '.object.sha')
+            test "$tag_sha" = "$EXPECTED_SHA"
+            gh release upload v1.0 verified-ipa/LibreTV.ipa verified-ipa/SHA256SUMS.txt --clobber
+            gh release edit v1.0 --title "LibreTV iOS v1.0（未签名）" --notes-file docs/RELEASE_NOTES.md --latest
+          else
+            if tag_sha=$(gh api "repos/$GH_REPO/git/ref/tags/v1.0" --jq '.object.sha' 2>/dev/null); then
+              test "$tag_sha" = "$EXPECTED_SHA"
+            fi
+            gh release create v1.0 verified-ipa/LibreTV.ipa verified-ipa/SHA256SUMS.txt --target "$EXPECTED_SHA" --title "LibreTV iOS v1.0（未签名）" --notes-file docs/RELEASE_NOTES.md --latest
+          fi
+          mkdir -p "$RUNNER_TEMP/download-check"
+          verified=0
+          for attempt in 1 2 3; do
+            if gh release download v1.0 -p LibreTV.ipa -p SHA256SUMS.txt -D "$RUNNER_TEMP/download-check" --clobber &&
+               (cd "$RUNNER_TEMP/download-check" && sha256sum -c SHA256SUMS.txt && unzip -t LibreTV.ipa); then
+              verified=1
+              break
+            fi
+            sleep 5
+          done
+          test "$verified" = 1
+          gh release view v1.0 --json tagName,assets,url

@@ -2,7 +2,7 @@ name: Keep latest IPA only
 on:
   workflow_dispatch:
   workflow_run:
-    workflows: ["Build LibreTV IPA"]
+    workflows: ["Build LibreTV IPA", "Publish verified IPA and UI"]
     types: [completed]
     branches: [main]
 permissions:
