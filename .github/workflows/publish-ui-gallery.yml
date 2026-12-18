@@ -1,0 +1,74 @@
+name: Publish verified UI screenshot artifact
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/publish-ui-gallery.yml"
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
+        with:
+          name: LibreTV-Native-UI
+          run-id: 50242214553
+          github-token: ${{ github.token }}
+          path: docs/screenshots
+      - name: Validate and add gallery to README
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import struct,hashlib
+          screens=["home","search","detail","library","settings"]
+          files=[Path("docs/screenshots")/(name+".png") for name in screens]
+          digests=set()
+          for p in files:
+              data=p.read_bytes()
+              assert data.startswith(b"\x89PNG\r\n\x1a\n")
+              w,h=struct.unpack(">II",data[16:24])
+              assert w>=700 and h>=1000,(p,w,h)
+              digests.add(hashlib.sha256(data).hexdigest())
+              print(p,w,h,len(data))
+          assert len(digests)==5
+          readme=Path("README.md")
+          text=readme.read_text()
+          start="<!-- native-ui-gallery:start -->"
+          end="<!-- native-ui-gallery:end -->"
+          gallery="""<!-- native-ui-gallery:start -->
+          ## 原生界面预览（2.0）
+
+          以下是 iPhone 模拟器实际运行 SwiftUI 客户端的截图，使用公开授权的示例影片和模拟配置，不包含私人账号或服务器记录。
+
+          | 首页 | 搜索 | 影片详情 |
+          | :---: | :---: | :---: |
+          | <img src="docs/screenshots/home.png" width="230" alt="首页"> | <img src="docs/screenshots/search.png" width="230" alt="搜索"> | <img src="docs/screenshots/detail.png" width="230" alt="详情"> |
+
+          | 我的 | 设置 |
+          | :---: | :---: |
+          | <img src="docs/screenshots/library.png" width="230" alt="收藏与历史"> | <img src="docs/screenshots/settings.png" width="230" alt="设置与片源"> |
+
+          示例海报：© Blender Foundation / [Big Buck Bunny](https://commons.wikimedia.org/wiki/File:Big_buck_bunny_poster_big.jpg)、[Sintel](https://commons.wikimedia.org/wiki/File:Sintel_poster.jpg)、[Tears of Steel](https://commons.wikimedia.org/wiki/File:Tos-poster.png)，[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)。[模拟器截图构建记录](https://github.com/qjw951215-collab/LibreTV-iOS/actions/runs/50242214553)。
+          <!-- native-ui-gallery:end -->
+          """
+          if start in text and end in text:
+              a=text.index(start); b=text.index(end)+len(end)
+              text=text[:a]+gallery+text[b:]
+          else:
+              assert "## 下载" in text
+              text=text.replace("## 下载",gallery+"\n## 下载",1)
+          readme.write_text(text)
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/screenshots README.md
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "Publish native iPhone simulator screenshots"
+          git pull --rebase origin main
+          git push origin HEAD:main
