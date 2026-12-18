@@ -1,0 +1,12 @@
+{
+  "name": "LibreTV 开放授权点播",
+  "version": 2,
+  "sources": [
+    {
+      "name": "Blender 开放动画",
+      "url": "https://raw.githubusercontent.com/qjw951215-collab/LibreTV-iOS/main/sources/open-vod.json",
+      "isAdult": false
+    }
+  ],
+  "liveSources": []
+}
