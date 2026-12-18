@@ -36,7 +36,7 @@ jobs:
           /usr/bin/file "$APP/LibreTV"
           /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist"
           /usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$APP/Info.plist"
-          xcrun lipo -verify_arch arm64 "$APP/LibreTV"
+          xcrun lipo "$APP/LibreTV" -verify_arch arm64
           mkdir -p package/Payload
           ditto "$APP" package/Payload/LibreTV.app
           (cd package && zip -qry ../LibreTV.ipa Payload)
