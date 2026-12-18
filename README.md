@@ -2,6 +2,22 @@
 
 独立 iPhone 客户端（非官方）。2.0 版使用 SwiftUI 原生首页、搜索、详情、收藏/观看记录、数据源管理及 AVKit 原生播放器，通过 LibreTV API 连接你自己的 HTTPS 服务；不内置影视源、账号、密码，服务端可以通过本仓库的部署配置单独托管。
 
+<!-- native-ui-gallery:start -->
+## 原生界面预览（2.0）
+
+以下是 iPhone 模拟器实际运行 SwiftUI 客户端的截图，使用公开授权的示例影片和模拟配置，不包含私人账号或服务器记录。
+
+| 首页 | 搜索 | 影片详情 |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/home.png" width="230" alt="首页"> | <img src="docs/screenshots/search.png" width="230" alt="搜索"> | <img src="docs/screenshots/detail.png" width="230" alt="详情"> |
+
+| 我的 | 设置 |
+| :---: | :---: |
+| <img src="docs/screenshots/library.png" width="230" alt="收藏与历史"> | <img src="docs/screenshots/settings.png" width="230" alt="设置与片源"> |
+
+示例海报：© Blender Foundation / [Big Buck Bunny](https://commons.wikimedia.org/wiki/File:Big_buck_bunny_poster_big.jpg)、[Sintel](https://commons.wikimedia.org/wiki/File:Sintel_poster.jpg)、[Tears of Steel](https://commons.wikimedia.org/wiki/File:Tos-poster.png)，[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)。[模拟器截图构建记录](https://github.com/qjw951215-collab/LibreTV-iOS/actions/runs/50242214553)。
+<!-- native-ui-gallery:end -->
+
 ## 下载
 在 [Releases](https://github.com/qjw951215-collab/LibreTV-iOS/releases) 下载 `LibreTV.ipa`，或在 [Actions](https://github.com/qjw951215-collab/LibreTV-iOS/actions) 的成功构建中下载 LibreTV-IPA。IPA 为**未签名**设备构建，需要自行签名后侧载（iOS 16 或以上）。未经真机测试，签名工具的兼容性、实际播放和全屏体验需要在自己的 iPhone 上验证。
 
