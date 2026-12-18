@@ -5,10 +5,27 @@
 独立 SwiftUI iPhone / iPad 客户端，连接自己的 LibreTV HTTPS 服务。围绕成熟原生影音应用的播放、媒体库和交互体验设计，不是内嵌网页。无需更换现有服务器或重新导入已有点播源。
 
 <!-- native-ui-gallery:start -->
-## 原生界面预览
+## 原生界面预览（1.0）
 
-新版界面将在本次模拟器验证完成后更新。
+以下由 iPhone 模拟器运行 SwiftUI 客户端获取，使用独立示例数据；不是网页截图，也不包含任何账号、密码或私人服务器记录。海报为 Blender Foundation 开放电影素材。
+
+| 首页 | 搜索 | 影片详情 |
+| :---: | :---: | :---: |
+| <img src="docs/screenshots/home.png" width="230" alt="首页"> | <img src="docs/screenshots/search.png" width="230" alt="搜索"> | <img src="docs/screenshots/detail.png" width="230" alt="详情"> |
+
+| 我的 | 设置 |
+| :---: | :---: |
+| <img src="docs/screenshots/library.png" width="230" alt="收藏与历史"> | <img src="docs/screenshots/settings.png" width="230" alt="设置与片源"> |
+
+| 竖屏播放 | 横屏播放 | 退出横屏 |
+| :---: | :---: | :---: |
+| <img src="docs/player/portrait.png" width="170" alt="竖屏播放"> | <img src="docs/player/landscape.png" width="320" alt="横屏播放"> | <img src="docs/player/returned.png" width="170" alt="退出横屏"> |
+
+播放截图采用自制彩条视频，验证真实画面在横竖屏间仍可渲染；若模拟器返回旋转后的竖向原始缓冲图，仅在确认实际彩条方向正确后将截图归正。
+
+示例海报：© Blender Foundation / [Big Buck Bunny](https://commons.wikimedia.org/wiki/File:Big_buck_bunny_poster_big.jpg)、[Sintel](https://commons.wikimedia.org/wiki/File:Sintel_poster.jpg)、[Tears of Steel](https://commons.wikimedia.org/wiki/File:Tos-poster.png)，[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)。截图仅展示客户端布局，不表示所有影片均有授权播放源。[当前模拟器截图记录](https://github.com/qjw951215-collab/LibreTV-iOS/actions/runs/50254501214)。
 <!-- native-ui-gallery:end -->
+
 
 ## 功能
 
