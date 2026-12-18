@@ -81,4 +81,7 @@ jobs:
         run: |
           sha256sum -c SHA256SUMS.txt
           VERSION=$(cat VERSION.txt)
-          gh release create "build-${GITHUB_RUN_NUMBER}" LibreTV.ipa SHA256SUMS.txt --target "$GITHUB_SHA" --title "LibreTV iOS v${VERSION}（未签名）" --notes-file docs/RELEASE_NOTES.md
+          EXPECTED=$(sed -n 's/^[[:space:]]*MARKETING_VERSION: "\(.*\)"$/\1/p' project.yml)
+          test -n "$EXPECTED"
+          test "$VERSION" = "$EXPECTED"
+          gh release create "v${VERSION}" LibreTV.ipa SHA256SUMS.txt --target "$GITHUB_SHA" --title "LibreTV iOS v${VERSION}（未签名）" --notes-file docs/RELEASE_NOTES.md --latest

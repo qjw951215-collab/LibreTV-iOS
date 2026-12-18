@@ -203,7 +203,7 @@ jobs:
           start="<!-- native-ui-gallery:start -->"
           end="<!-- native-ui-gallery:end -->"
           gallery="""<!-- native-ui-gallery:start -->
-          ## 原生界面预览（5.0.2）
+          ## 原生界面预览（1.0）
 
           以下由 iPhone 模拟器运行 SwiftUI 客户端获取，使用独立示例数据；不是网页截图，也不包含任何账号、密码或私人服务器记录。海报为 Blender Foundation 开放电影素材。
 

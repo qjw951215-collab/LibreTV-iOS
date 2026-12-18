@@ -1,4 +1,4 @@
-## LibreTV iOS 5.0.2 · 原生影音体验
+## LibreTV iOS 1.0 · 原生影音体验
 
 ### 本次完整升级
 - 原生视频画面层保持单一播放器，针对全屏黑屏优化横竖屏切换。
@@ -9,7 +9,7 @@
 - 保留已有服务器、订阅和本地记录。
 
 ### 安装
-下载 `LibreTV.ipa`（未签名），自行签名后安装到 iOS 16 以上设备。可继续使用原 HTTPS LibreTV 服务。完整 [使用说明与新版真实界面截图](https://github.com/qjw951215-collab/LibreTV-iOS#原生界面预览502)。
+下载 `LibreTV.ipa`（未签名），自行签名后安装到 iOS 16 以上设备。可继续使用原 HTTPS LibreTV 服务。完整 [使用说明与新版真实界面截图](https://github.com/qjw951215-collab/LibreTV-iOS#原生界面预览10)。
 
 ### 验证范围
 设备 IPA 编译与结构检查、Swift 数据模型测试、iPhone 模拟器界面及本地测试视频横竖屏验证通过后发布。真实 iPhone、实际网络源与第三方签名工具仍需验证。

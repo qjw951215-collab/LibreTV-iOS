@@ -1,10 +1,6 @@
 name: Keep latest IPA only
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - ".github/workflows/cleanup-ipa.yml"
   workflow_run:
     workflows: ["Build LibreTV IPA"]
     types: [completed]
@@ -29,10 +25,10 @@ jobs:
           set -euo pipefail
           # Never prune anything until a current, published IPA exists.
           KEEP=$(gh release view --json tagName -q .tagName)
-          [[ "$KEEP" =~ ^build-[0-9]+$ ]] || { echo "Unexpected latest tag: $KEEP"; exit 1; }
+          [[ "$KEEP" =~ ^(build-[0-9]+|v[0-9]+(\.[0-9]+){1,2})$ ]] || { echo "Unexpected latest tag: $KEEP"; exit 1; }
           gh release view "$KEEP" --json assets --jq '.assets[].name' | grep -Fx LibreTV.ipa
           echo "Keeping release $KEEP"
-          for tag in $(gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq '.[] | select(.tag_name | test("^build-[0-9]+$")) | .tag_name'); do
+          for tag in $(gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq '.[] | select(.tag_name | test("^(build-[0-9]+|v[0-9]+([.][0-9]+){1,2})$")) | .tag_name'); do
             if [[ "$tag" == "$KEEP" ]]; then continue; fi
             gh release delete "$tag" --yes
           done

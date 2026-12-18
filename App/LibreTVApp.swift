@@ -171,7 +171,7 @@ struct HomeScreen: View {
                         Circle().fill(Color.mint).frame(width:7,height:7)
                         Text("在线").font(.caption.weight(.medium))
                     }.foregroundStyle(.mint).padding(.horizontal,9).padding(.vertical,6).background(Color.mint.opacity(0.10),in:Capsule())
-                    Text("V5").font(.caption.bold()).foregroundStyle(.secondary).padding(.horizontal,8).padding(.vertical,6).background(cardBackground,in:Capsule())
+                    Text("v"+(Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "1.0")).font(.caption.bold()).foregroundStyle(.secondary).padding(.horizontal,8).padding(.vertical,6).background(cardBackground,in:Capsule())
                 }
                 Button { onSearch("") } label: {
                     HStack(spacing:10) {
@@ -519,7 +519,7 @@ struct SettingsScreen: View {
                 Button("导入公开授权测试片源") { Task { await model.importSubscription("https://raw.githubusercontent.com/qjw951215-collab/LibreTV-iOS/main/sources/open-sources.json") } }
                 Button("迁移旧版点播源") { if let server=model.server { Task { await model.migrate(server:server) } } }
             }
-            Section("关于") { LabeledContent("版本",value:"5.0.2 原生版"); Text("SwiftUI + AVFoundation 原生客户端 · LibreTV 独立非官方客户端").foregroundStyle(.secondary).font(.footnote) }
+            Section("关于") { LabeledContent("版本",value:Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "1.0"); Text("SwiftUI + AVFoundation 原生客户端 · LibreTV 独立非官方客户端").foregroundStyle(.secondary).font(.footnote) }
         }.scrollContentBackground(.hidden).background(screenBackground).navigationTitle("设置")
             .sheet(isPresented:$showSource) { AddSourceScreen() }
             .alert("更换服务器",isPresented:$showServer) {
