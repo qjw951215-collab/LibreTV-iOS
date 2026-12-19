@@ -8,8 +8,8 @@ Native mobile clients for self-hosted LibreTV: browse your VOD library, manage s
 
 | 平台 | 系统 | 下载或查看源码 |
 | --- | --- | --- |
-| iPhone / iPad | iOS / iPadOS 16+ | [下载最新 iOS IPA（需签名）](https://github.com/qjw951215-collab/LibreTV-iOS/releases/latest/download/LibreTV.ipa) · [iOS 发行说明与校验](https://github.com/qjw951215-collab/LibreTV-iOS/releases/latest) |
-| Android | Android 8+ | [安卓客户端与构建说明](https://github.com/qjw951215-collab/LibreTV-iOS/tree/android-client-draft/android) · 正式 APK 尚未发布 |
+| iPhone / iPad | iOS / iPadOS 16+ | [下载最新 iOS IPA（需签名）](https://github.com/qjw951215-collab/LibreTV-iOS-Android/releases/latest/download/LibreTV.ipa) · [iOS 发行说明与校验](https://github.com/qjw951215-collab/LibreTV-iOS-Android/releases/latest) |
+| Android | Android 8+ | [安卓客户端与构建说明](https://github.com/qjw951215-collab/LibreTV-iOS-Android/tree/android-client-draft/android) · 正式 APK 尚未发布 |
 
 Android 支持直接添加 HTTPS 点播源，也可连接自己的 LibreTV 服务。下面的 iOS 版本记录、界面截图和签名说明仅适用于 iPhone / iPad。
 
@@ -27,7 +27,7 @@ https://raw.githubusercontent.com/haojun19980728-prog/libretv-source-list/main/l
 
 在 App 的「设置 → 订阅管理 → 添加订阅」中粘贴链接并同步。该列表由第三方独立维护，本仓库仅记录来源，不代表对其可用性或各内容授权作保证；仅使用有权访问的内容。
 
-**开放电影示例（3 部）**：[订阅 JSON](https://raw.githubusercontent.com/qjw951215-collab/LibreTV-iOS/main/sources/open-sources.json) · [仓库文件](sources/open-sources.json)
+**开放电影示例（3 部）**：[订阅 JSON](https://raw.githubusercontent.com/qjw951215-collab/LibreTV-iOS-Android/main/sources/open-sources.json) · [仓库文件](sources/open-sources.json)
 
 ## 1.2.1 · 加载提速
 
@@ -80,7 +80,7 @@ https://raw.githubusercontent.com/haojun19980728-prog/libretv-source-list/main/l
 
 播放截图采用自制彩条视频，验证真实画面在横竖屏间仍可渲染；若模拟器返回旋转后的竖向原始缓冲图，仅在确认实际彩条方向正确后将截图归正。
 
-示例海报：© Blender Foundation / [Big Buck Bunny](https://commons.wikimedia.org/wiki/File:Big_buck_bunny_poster_big.jpg)、[Sintel](https://commons.wikimedia.org/wiki/File:Sintel_poster.jpg)、[Tears of Steel](https://commons.wikimedia.org/wiki/File:Tos-poster.png)，[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)。截图仅展示客户端布局，不表示所有影片均有授权播放源。[当前模拟器截图记录](https://github.com/qjw951215-collab/LibreTV-iOS/actions/runs/50298117082)。
+示例海报：© Blender Foundation / [Big Buck Bunny](https://commons.wikimedia.org/wiki/File:Big_buck_bunny_poster_big.jpg)、[Sintel](https://commons.wikimedia.org/wiki/File:Sintel_poster.jpg)、[Tears of Steel](https://commons.wikimedia.org/wiki/File:Tos-poster.png)，[CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)。截图仅展示客户端布局，不表示所有影片均有授权播放源。[当前模拟器截图记录](https://github.com/qjw951215-collab/LibreTV-iOS-Android/actions/runs/50298117082)。
 <!-- native-ui-gallery:end -->
 
 
@@ -101,7 +101,7 @@ https://raw.githubusercontent.com/haojun19980728-prog/libretv-source-list/main/l
 
 ## 下载和安装
 
-从 [最新版发行页](https://github.com/qjw951215-collab/LibreTV-iOS/releases/latest) 下载 `LibreTV.ipa`。需要自行签名并安装，支持 iOS 16 以上。只保留最新正式发行版。
+从 [最新版发行页](https://github.com/qjw951215-collab/LibreTV-iOS-Android/releases/latest) 下载 `LibreTV.ipa`。需要自行签名并安装，支持 iOS 16 以上。只保留最新正式发行版。
 
 已安装用户使用原服务地址和登录配置即可。首次使用：
 
@@ -120,7 +120,7 @@ https://raw.githubusercontent.com/haojun19980728-prog/libretv-source-list/main/l
 
 ## 部署服务端
 
-[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https%3A%2F%2Fgithub.com%2Fqjw951215-collab%2FLibreTV-iOS)
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https%3A%2F%2Fgithub.com%2Fqjw951215-collab%2FLibreTV-iOS-Android)
 
 本仓库包含 LibreTV 2.24.3 服务端部署配置。GitHub 本身不是持续运行的服务器。Render 免费实例会休眠并有资源限制；也可使用自己的主机运行 Docker Compose，详见 [部署指南](server/README.md)。
 
@@ -145,4 +145,4 @@ GitHub Actions 执行模型与 URL 测试、arm64 IPA 打包、独立 iPhone 模
 
 ## 支持与反馈 / Support
 
-如果项目对你有帮助，欢迎在仓库右上角点击 ⭐ Star，方便之后找到更新。If this project helps, consider starring it. [反馈问题 / Issues](https://github.com/qjw951215-collab/LibreTV-iOS/issues) 时请不要附上账号、密码或私有订阅地址。
+如果项目对你有帮助，欢迎在仓库右上角点击 ⭐ Star，方便之后找到更新。If this project helps, consider starring it. [反馈问题 / Issues](https://github.com/qjw951215-collab/LibreTV-iOS-Android/issues) 时请不要附上账号、密码或私有订阅地址。
