@@ -1,11 +1,17 @@
-# LibreTV iOS · 原生 iPhone / iPad 视频播放器
+# LibreTV 原生播放器 · iPhone / iPad / Android
 
-Native SwiftUI and AVPlayer client for self-hosted LibreTV, with media browsing, VOD source management, search, favorites and playback history. Requires your own authorized media sources and server.
+适用于自建 LibreTV 的开源移动端：在 iPhone、iPad 和 Android 上浏览点播片库、管理 JSON 订阅、跨源搜索和续播。iOS 使用 SwiftUI / AVPlayer，Android 使用 Jetpack Compose / Media3。仅连接自有或已获授权的片源，不内置影视资源。
 
+Native mobile clients for self-hosted LibreTV: browse your VOD library, manage source subscriptions, search across sources, and resume playback. SwiftUI / AVPlayer for iOS and iPadOS; Jetpack Compose / Media3 for Android.
 
-[下载最新未签名 IPA](https://github.com/qjw951215-collab/LibreTV-iOS/releases/latest/download/LibreTV.ipa) · [查看发行说明及校验文件](https://github.com/qjw951215-collab/LibreTV-iOS/releases/latest)
+## 下载与平台 / Downloads
 
-适用于 iOS / iPadOS 16 及以上的 SwiftUI 客户端。连接自己的 LibreTV HTTPS 服务即可浏览、搜索和播放已获授权的内容。
+| 平台 | 系统 | 下载或查看源码 |
+| --- | --- | --- |
+| iPhone / iPad | iOS / iPadOS 16+ | [下载最新 iOS IPA（需签名）](https://github.com/qjw951215-collab/LibreTV-iOS/releases/latest/download/LibreTV.ipa) · [iOS 发行说明与校验](https://github.com/qjw951215-collab/LibreTV-iOS/releases/latest) |
+| Android（测试） | Android 8+ | [安卓客户端与构建说明](https://github.com/qjw951215-collab/LibreTV-iOS/tree/android-client-draft/android) · [GitHub 发行版](https://github.com/qjw951215-collab/LibreTV-iOS/releases) |
+
+Android 支持直接添加 HTTPS 点播源，也可连接自己的 LibreTV 服务。下面的 iOS 版本记录、界面截图和签名说明仅适用于 iPhone / iPad。
 
 ## 📺 点播源订阅
 
